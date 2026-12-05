@@ -1,0 +1,6 @@
+{
+  "name": "abylities-workflow",
+  "version": "0.1.0",
+  "description": "Pairing-mode skills: who writes the code (/go, /mine), how much help (/just-tell-me), and explaining what just happened (/why).",
+  "author": { "name": "Aviv Ben Yosef" }
+}
