@@ -6,23 +6,21 @@ Aviv's Claude Code skills library, distributed as a plugin marketplace.
 
 ```sh
 claude plugin marketplace add ~/Projects/abylities   # or <owner>/abylities once on GitHub
-claude plugin install abylities-workflow@abylities
+claude plugin install abylities@abylities
 ```
 
-Skills are namespaced: `/abylities-workflow:go`. Bare `/go` also works unless another skill claims it.
+Skills are namespaced: `/abylities:<skill>`. Bare `/<skill>` also works unless another skill claims it.
 
-## Plugins
+## Skills
 
-| Plugin | Skills |
-|---|---|
-| `abylities-workflow` | `go`, `mine`, `why`, `just-tell-me` |
+None yet. See "Add a skill" below.
 
 ## Develop
 
 ```sh
 claude --plugin-dir .            # load this repo for one session; /reload-plugins after edits
 claude plugin validate . --strict
-claude plugin eval . --runs 1    # evals/ — costs model calls
+claude plugin eval . --runs 1    # runs evals/<case>/ — costs model calls
 ```
 
 ## Add a skill

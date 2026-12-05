@@ -1,14 +1,16 @@
 {
   "name": "abylities",
-  "owner": { "name": "Aviv Ben Yosef" },
+  "owner": {
+    "name": "Aviv Ben Yosef"
+  },
   "metadata": {
     "description": "Aviv's Claude Code skills library",
     "version": "0.1.0"
   },
   "plugins": [
     {
-      "name": "abylities-workflow",
-      "description": "Pairing-mode skills: who writes the code (/go, /mine), how much help (/just-tell-me), and explaining what just happened (/why).",
+      "name": "abylities",
+      "description": "Aviv's Claude Code skills library.",
       "source": "./"
     }
   ]
