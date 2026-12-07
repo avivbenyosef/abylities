@@ -10,11 +10,25 @@
       "type": "string",
       "description": "Optional JSON Schema reference for editor autocomplete and validation."
     },
+    "enforce_intake_first": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, abylities nudges you to run /task-intake before any generational task (writing code, plans, or docs) that has no intake card yet."
+    },
     "task-intake": {
       "type": "object",
       "additionalProperties": false,
       "description": "Settings for the task-intake skill.",
       "properties": {
+        "gate": {
+          "type": "string",
+          "enum": [
+            "soft",
+            "firm"
+          ],
+          "default": "firm",
+          "description": "soft: remind once, then proceed if asked. firm: no code or plans until the card is done or the skip is explicitly recorded on the card."
+        },
         "output": {
           "type": "string",
           "enum": [

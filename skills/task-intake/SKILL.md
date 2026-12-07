@@ -11,9 +11,14 @@ description: TODO — prep work before starting a new task (product framing, hol
 
 Read resolved settings with `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.ts" read task-intake`. Missing keys fall back to these defaults:
 
+- `gate` (default: `"firm"`): `soft` reminds once, then proceeds if the user insists. `firm` blocks code and plans until the card is done or the user records an explicit skip (e.g. "skip intake: hotfix") on the card.
 - `output` (default: `"markdown"`): `markdown`, `html`, or `custom`.
 - `output_dir` (default: `".intake"`): folder for markdown/html cards.
 - `custom_target` (no default): free text naming the destination when `output` is `custom` (e.g. "Jira epic in project CORE").
+
+General setting (shared across skills):
+
+- `enforce_intake_first` (default: `false`): when true, every generational task without an intake card gets a nudge to run `/task-intake` first.
 
 <!-- TODO: fallback behavior when the custom connector is unavailable. -->
 
