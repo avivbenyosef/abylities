@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/avivbenyosef/abylities/main/abylities.schema.json",
+  "title": "abylities settings",
+  "description": "Configuration for abylities skills. Top-level keys are general settings shared across skills; objects keyed by skill name hold skill-specific settings.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editor autocomplete and validation."
+    }
+  }
+}
