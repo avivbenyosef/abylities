@@ -13,7 +13,32 @@ Skills are namespaced: `/abylities:<skill>`. Bare `/<skill>` also works unless a
 
 ## Skills
 
-None yet. See "Add a skill" below.
+- `settings` (`/abylities:settings`): Interactively configure user or project settings using selection prompts.
+
+## Settings
+
+Run `/abylities:settings` (or edit the JSON files directly). Skills read configuration from:
+
+1. `~/.config/abylities.json` — user defaults
+2. `.abylities.json` (repo root) — project overrides (takes precedence)
+
+Top-level keys are general settings shared across skills; an object keyed by `<skill-name>` holds skill-specific settings (and overrides any matching top-level key). Missing files or keys fall back to each skill's defaults. Keep secrets in environment variables rather than `.abylities.json`.
+
+```json
+{
+  "setting1": "value",
+  "example-skill": {
+    "setting2": "value"
+  }
+}
+```
+
+Settings are defined in `abylities.schema.json` and read/validated with `node scripts/config.ts`:
+
+```sh
+node scripts/config.ts read [skill-name]
+node scripts/config.ts validate
+```
 
 ## Develop
 
