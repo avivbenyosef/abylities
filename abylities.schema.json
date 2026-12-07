@@ -9,6 +9,34 @@
     "$schema": {
       "type": "string",
       "description": "Optional JSON Schema reference for editor autocomplete and validation."
+    },
+    "task-intake": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Settings for the task-intake skill.",
+      "properties": {
+        "output": {
+          "type": "string",
+          "enum": [
+            "markdown",
+            "html",
+            "custom"
+          ],
+          "default": "markdown",
+          "description": "Where the intake card is saved. markdown/html write a local file; custom sends it to the tool named in custom_target."
+        },
+        "output_dir": {
+          "type": "string",
+          "default": ".intake",
+          "minLength": 1,
+          "description": "Folder for markdown/html intake cards, relative to the project root."
+        },
+        "custom_target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Free text, used when output=custom. E.g. 'Jira epic in project CORE' or 'Linear issue in team Platform'. Falls back to markdown if no connector for it is available."
+        }
+      }
     }
   }
 }

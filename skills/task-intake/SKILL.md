@@ -7,6 +7,16 @@ description: TODO — prep work before starting a new task (product framing, hol
 
 <!-- Intent: who invokes this and what they want. -->
 
+## Settings
+
+Read resolved settings with `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.ts" read task-intake`. Missing keys fall back to these defaults:
+
+- `output` (default: `"markdown"`): `markdown`, `html`, or `custom`.
+- `output_dir` (default: `".intake"`): folder for markdown/html cards.
+- `custom_target` (no default): free text naming the destination when `output` is `custom` (e.g. "Jira epic in project CORE").
+
+<!-- TODO: fallback behavior when the custom connector is unavailable. -->
+
 ## Hard rules
 
 <!-- The gate: what must exist before any code, plan, or file is touched. -->
