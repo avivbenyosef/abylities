@@ -13,6 +13,10 @@ Define this skill's settings under `"skill-name"` in `abylities.schema.json`, th
 
 - `example_key` (default: `"value"`): What this controls.
 
+## Intake check (generational skills only — delete otherwise)
+
+If this skill writes code, plans, or docs: run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.ts" read` first. When `enforce_intake_first` is `true` and the current task has no intake card (look in `task-intake.output_dir`, or ask the user when `task-intake.output` is `custom`), suggest `/task-intake` once. If the user declines, proceed.
+
 ## Do
 
 - Concrete instruction.
