@@ -1,5 +1,7 @@
 # abylities
 
+<img src=".claude-plugin/icon.png" alt="A robot hand and a human hand reach for the same spark" width="160">
+
 A Claude Code skills library, distributed as a plugin marketplace.
 
 ## Install
