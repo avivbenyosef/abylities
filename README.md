@@ -7,7 +7,7 @@ A Claude Code skills library, distributed as a plugin marketplace.
 ## Install
 
 ```sh
-claude plugin marketplace add ~/Projects/abylities   # or <owner>/abylities once on GitHub
+claude plugin marketplace add avivbenyosef/abylities
 claude plugin install abylities@abylities
 ```
 
