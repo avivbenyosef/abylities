@@ -9,6 +9,115 @@
     "$schema": {
       "type": "string",
       "description": "Optional JSON Schema reference for editor autocomplete and validation."
+    },
+    "integrationBranches": {
+      "type": "array",
+      "description": "The branch that PRs target in each repo. `repo` is `owner/name` or `name`. A repo that is not listed uses the most common base of your last 10 merged PRs, then the repo's default branch.",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repo",
+          "branch"
+        ],
+        "properties": {
+          "repo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "ghAccounts": {
+      "type": "array",
+      "description": "The gh account to use for each GitHub owner. An owner that is not listed uses the first logged-in account that can push to the repo.",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "account"
+        ],
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "account": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "prSizeCapLines": {
+      "type": "integer",
+      "description": "The maximum lines changed in one PR. Lockfiles, snapshots and generated files do not count.",
+      "default": 200,
+      "minimum": 1
+    },
+    "cutoffTime": {
+      "type": "string",
+      "description": "Local time (HH:MM) when the night starts. From this time until 06:00, no PR opens to main or master.",
+      "default": "00:30",
+      "minLength": 5,
+      "maxLength": 5
+    },
+    "stateDir": {
+      "type": "string",
+      "description": "Folder for session state. A `session.json` here with `\"paused\": true` stops skills that ship.",
+      "default": "~/.local/state/abylities"
+    },
+    "ship": {
+      "type": "object",
+      "description": "Settings for the ship skill.",
+      "additionalProperties": false,
+      "properties": {
+        "jira": {
+          "type": "string",
+          "enum": [
+            "off",
+            "link",
+            "create"
+          ],
+          "description": "off: no Jira key. link: use the key from the branch name. create: also create a ticket when no key exists. Applies only in repos where at least 3 of the last 20 commits carry a key, so repos without Jira get no tickets.",
+          "default": "create"
+        },
+        "jiraKeyPattern": {
+          "type": "string",
+          "description": "Regular expression for a Jira key, in branch names and commit subjects. Set it to your project, for example \"PROJ-\\\\d+\", to avoid false matches.",
+          "default": "[A-Z][A-Z0-9]+-\\d+"
+        },
+        "proof": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "off"
+          ],
+          "description": "auto: attach screenshots when the diff changes UI files. off: never.",
+          "default": "auto"
+        },
+        "voiceFile": {
+          "type": "string",
+          "description": "Path to your own voice file for commit and PR text. Empty: use the bundled references/voice.md.",
+          "default": ""
+        },
+        "bannedWords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Words that must not appear in commit or PR text.",
+          "default": []
+        }
+      }
     }
   }
 }

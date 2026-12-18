@@ -1,6 +1,6 @@
 # abylities
 
-Aviv's Claude Code skills library, distributed as a plugin marketplace.
+A Claude Code skills library, distributed as a plugin marketplace.
 
 ## Install
 
@@ -14,6 +14,11 @@ Skills are namespaced: `/abylities:<skill>`. Bare `/<skill>` also works unless a
 ## Skills
 
 - `settings` (`/abylities:settings`): Interactively configure user or project settings using selection prompts.
+- `ship` (`/abylities:ship`): After your ship instruction, commits split by layer, pushes with the right gh account, and opens a PR to the repo's integration branch with a Jira key and a body in your voice. Never merges.
+
+### Permissions for `ship`
+
+`ship` runs `git add`, `git commit`, `git push` and `gh pr create` after your ship instruction. To skip a permission prompt at each step, allow them in your Claude Code settings, for example `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git push:*)` and `Bash(gh pr create:*)`. Push and PR commands start with a `GH_TOKEN=...` prefix, so a prefix rule may not match them and you may still get a prompt for those two.
 
 ## Settings
 
@@ -46,6 +51,8 @@ node scripts/config.ts validate
 claude --plugin-dir .            # load this repo for one session; /reload-plugins after edits
 claude plugin validate . --strict
 claude plugin eval . --runs 1    # runs evals/<case>/ — costs model calls
+claude plugin eval . --case 'ship-*' --scaffold --allow-tools Bash   # cases with a fixture repo
+node --test skills/*/scripts/    # script unit tests
 ```
 
 ## Add a skill
