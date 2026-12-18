@@ -4,13 +4,13 @@
     "name": "Aviv Ben Yosef"
   },
   "metadata": {
-    "description": "Aviv's Claude Code skills library",
+    "description": "A Claude Code skills library",
     "version": "0.1.0"
   },
   "plugins": [
     {
       "name": "abylities",
-      "description": "Aviv's Claude Code skills library.",
+      "description": "A Claude Code skills library.",
       "source": "./"
     }
   ]
