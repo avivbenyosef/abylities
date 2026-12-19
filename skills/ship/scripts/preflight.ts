@@ -39,7 +39,7 @@ interface Problem {
   message: string;
 }
 
-interface FileStat {
+export interface FileStat {
   path: string;
   lines: number;
   counted: boolean;
@@ -152,9 +152,29 @@ export function jiraRegex(pattern: string): RegExp | null {
   }
 }
 
+// On macOS /usr/bin/git is an xcrun shim. In a sandbox that cannot write the
+// xcrun cache the shim fails, so fall back to the real binary behind it.
+const GIT_FALLBACKS = ["/Applications/Xcode.app/Contents/Developer/usr/bin/git", "/Library/Developer/CommandLineTools/usr/bin/git"];
+let gitPath: string | null = null;
+
+function gitBinary(): string {
+  if (gitPath) return gitPath;
+  gitPath = "git";
+  for (const candidate of ["git", ...GIT_FALLBACKS]) {
+    try {
+      execFileSync(candidate, ["--version"], { stdio: "ignore", timeout: 10_000 });
+      gitPath = candidate;
+      break;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return gitPath;
+}
+
 function runFull(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): RunResult {
   try {
-    const out = execFileSync(cmd, args, {
+    const out = execFileSync(cmd === "git" ? gitBinary() : cmd, args, {
       cwd,
       env: { ...(env ?? process.env), GIT_TERMINAL_PROMPT: "0" },
       encoding: "utf8",
@@ -169,7 +189,7 @@ function runFull(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessE
   }
 }
 
-function run(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): string | null {
+export function run(cmd: string, args: string[], cwd: string, env?: NodeJS.ProcessEnv): string | null {
   const result = runFull(cmd, args, cwd, env);
   return result.ok ? result.out : null;
 }
@@ -229,12 +249,39 @@ function pickBase(slug: string, settings: ShipSettings, account: string | null, 
   const recent = env
     ? run("gh", ["pr", "list", "--repo", slug, "--author", "@me", "--state", "merged", "--limit", "10", "--json", "baseRefName", "--jq", ".[].baseRefName"], cwd, env)
     : null;
-  const fromRecent = recent ? mostCommon(recent.split("\n").filter(Boolean)) : null;
+  // Slice PRs of a big feature target its feature branch. They say nothing
+  // about the integration branch, so they are left out of the guess.
+  const fromRecent = recent ? mostCommon(recent.split("\n").filter((b) => b && !parseFeatureBranch(b))) : null;
   if (fromRecent) return { base: fromRecent, source: "recent-prs" };
 
   const head = run("git", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd);
   if (head) return { base: head.replace(/^origin\//, ""), source: "default-branch" };
   return { base: null, source: "none" };
+}
+
+// A big feature lives on `feature/<slug>`. Each slice of it lives on
+// `feature/<slug>--<slice>`, and its PR targets the feature branch. The link is
+// in the name, so it works the same in every clone.
+export function parseFeatureBranch(branch: string): { feature: string; slice: string | null } | null {
+  const m = branch.match(/^(feature\/[^\s/]+?)(?:--([^\s/]+))?$/);
+  if (!m || m[1].endsWith("-")) return null;
+  return { feature: m[1], slice: m[2] ?? null };
+}
+
+// The base, in this order: the --base flag, the feature branch of a slice
+// branch, the branch's gh-merge-base git config (the key `gh pr create` also
+// reads), then the integration branch.
+export function chooseBase(
+  flag: string | null,
+  branch: string | null,
+  configBase: string | null,
+  integration: { base: string | null; source: string },
+): { base: string | null; source: string } {
+  if (flag) return { base: flag, source: "flag" };
+  const feature = branch ? parseFeatureBranch(branch) : null;
+  if (feature?.slice) return { base: feature.feature, source: "feature-branch" };
+  if (configBase) return { base: configBase, source: "branch-config" };
+  return integration;
 }
 
 function countUntracked(path: string, cwd: string): FileStat {
@@ -247,14 +294,17 @@ function countUntracked(path: string, cwd: string): FileStat {
     readSync(fd, buffer, 0, buffer.length, 0);
     closeSync(fd);
     if (buffer.includes(0)) return { path, lines: 0, counted: false };
-    const lines = buffer.toString("utf8").split("\n").length;
+    const text = buffer.toString("utf8");
+    const readLines = text.split("\n").length - (text.endsWith("\n") || text.length === 0 ? 1 : 0);
+    // A file over the read limit gets an estimate from the bytes per line read so far.
+    const lines = stat.size > buffer.length ? Math.ceil((readLines / Math.max(buffer.length, 1)) * stat.size) : readLines;
     return { path, lines, counted: !isExcludedFromSize(path) };
   } catch {
     return { path, lines: 0, counted: false };
   }
 }
 
-function diffStats(mergeBase: string, cwd: string): FileStat[] {
+export function diffStats(mergeBase: string, cwd: string): FileStat[] {
   const numstat = run("git", ["-c", "core.quotepath=off", "diff", "--numstat", "-z", "--no-renames", mergeBase], cwd) ?? "";
   const stats: FileStat[] = parseNumstatZ(numstat).map(({ path, lines }) => ({ path, lines, counted: !isExcludedFromSize(path) }));
   const untracked = run("git", ["-c", "core.quotepath=off", "ls-files", "-z", "--others", "--exclude-standard"], cwd) ?? "";
@@ -313,10 +363,50 @@ function main(): void {
     problems.push({ code: "no-account", message: why });
   }
 
-  const { base, source: baseSource } = slug ? pickBase(slug, settings, account, repoRoot) : { base: null, source: "none" };
+  const integration = slug ? pickBase(slug, settings, account, repoRoot) : { base: null, source: "none" };
+  const baseFlag = process.argv.indexOf("--base");
+  const configBase = branch ? run("git", ["config", "--get", `branch.${branch}.gh-merge-base`], repoRoot) || null : null;
+  const { base, source: baseSource } = chooseBase(baseFlag > -1 ? (process.argv[baseFlag + 1] ?? null) : null, branch, configBase, integration);
+  const feature = branch ? parseFeatureBranch(branch) : null;
+  const featureBranch = feature?.feature ?? null;
+  // On the feature branch itself, ship opens only the final PR, and only with --final.
+  const onFeatureBranch = feature !== null && feature.slice === null;
+  const final = process.argv.includes("--final");
+  if (onFeatureBranch && !final) {
+    problems.push({
+      code: "on-feature-branch",
+      message: `${branch} is a feature branch. Slices go on their own branch: run git switch -c ${branch}--<short-slug> (your changes come along), then run preflight again. For the final PR of the feature, run preflight with --final.`,
+    });
+  }
+  if (final && !onFeatureBranch) {
+    problems.push({ code: "not-a-feature-branch", message: `--final works only on a feature branch (feature/<slug>). This branch is ${branch ?? "detached"}.` });
+  }
   const accountEnv = account ? (tokenEnv(account, repoRoot) ?? undefined) : undefined;
   const baseExists = base ? run("git", ["ls-remote", "--exit-code", "--heads", "origin", base], repoRoot, accountEnv) !== null : false;
-  if (base && !baseExists) problems.push({ code: "base-missing", message: `Branch ${base} does not exist on origin.` });
+  if (base && !baseExists && baseSource === "feature-branch") {
+    // The feature branch always starts from the integration branch on origin,
+    // never from local commits, so no code reaches it without a PR.
+    problems.push({
+      code: "feature-branch-missing",
+      message: integration.base
+        ? `The feature branch ${base} is not on origin yet. Run: <ghEnv> git fetch origin ${integration.base}. Then run: <ghEnv> git push origin refs/remotes/origin/${integration.base}:refs/heads/${base}. Then run: <ghEnv> git fetch origin ${base}. Then run preflight again.`
+        : `The feature branch ${base} is not on origin, and the integration branch is unknown.`,
+    });
+  } else if (base && !baseExists) {
+    problems.push({ code: "base-missing", message: `Branch ${base} does not exist on origin.` });
+  }
+  if (final && onFeatureBranch && branch) {
+    const tracked = run("git", ["status", "--porcelain", "--untracked-files=no"], repoRoot) ?? "";
+    if (tracked) problems.push({ code: "final-dirty", message: `${branch} has uncommitted changes. Move them to a slice branch first: git switch -c ${branch}--<short-slug>.` });
+    const ahead = run("git", ["rev-list", "--count", `refs/remotes/origin/${branch}..HEAD`], repoRoot);
+    if (ahead === null) problems.push({ code: "final-not-pushed", message: `origin/${branch} is not fetched. Run: <ghEnv> git fetch origin ${branch}. Then run preflight again.` });
+    else if (ahead !== "0") problems.push({ code: "final-unreviewed", message: `${branch} has ${ahead} local commits that are not on origin/${branch}. Ship them as a slice PR first, or remove them.` });
+    const open = slug && accountEnv
+      ? run("gh", ["pr", "list", "--repo", slug, "--base", branch, "--state", "open", "--limit", "100", "--json", "number", "--jq", ".[].number"], repoRoot, accountEnv)
+      : null;
+    if (open === null) problems.push({ code: "final-unchecked", message: `Could not list the open PRs into ${branch}.` });
+    else if (open) problems.push({ code: "feature-not-done", message: `Slice PRs into ${branch} are still open: ${open.split("\n").map((n) => `#${n}`).join(", ")}. Merge or close them first.` });
+  }
   if (slug && !base) problems.push({ code: "no-base", message: "Could not find the integration branch." });
 
   const mergeBase = base && baseExists ? run("git", ["merge-base", "HEAD", `origin/${base}`], repoRoot) : null;
@@ -327,13 +417,19 @@ function main(): void {
   const files = diffStats(mergeBase ?? "HEAD", repoRoot);
   const lines = files.filter((f) => f.counted).reduce((sum, f) => sum + f.lines, 0);
   if (files.length === 0 && mergeBase) problems.push({ code: "no-changes", message: "There is nothing to ship." });
-  if (lines > settings.prSizeCapLines) {
-    problems.push({ code: "too-big", message: `${lines} lines changed. The limit is ${settings.prSizeCapLines}. Split the change.` });
+  // The final PR of a feature branch is big on purpose: its slices were already
+  // reviewed as PRs into the feature branch.
+  const finalBlocked = problems.some((p) => p.code.startsWith("final-") || p.code === "feature-not-done");
+  const featureMerge = final && onFeatureBranch && !finalBlocked;
+  if (lines > settings.prSizeCapLines && featureMerge) {
+    warnings.push({ code: "feature-merge", message: `${lines} lines, over the limit of ${settings.prSizeCapLines}. This is the final PR of ${branch}; its slices were reviewed as PRs into it.` });
+  } else if (lines > settings.prSizeCapLines && !(onFeatureBranch && !final)) {
+    problems.push({ code: "too-big", message: `${lines} lines changed. The limit is ${settings.prSizeCapLines}. Run /slice to cut it into PRs under the limit.` });
   }
 
   const now = new Date();
   const afterCutoff = isAfterCutoff({ hours: now.getHours(), minutes: now.getMinutes() }, settings.cutoffTime);
-  if (afterCutoff && base && MAIN_BRANCHES.has(base)) {
+  if (afterCutoff && base && MAIN_BRANCHES.has(base) && !(onFeatureBranch && !final)) {
     problems.push({ code: "cutoff", message: `It is after ${settings.cutoffTime}. No PR opens to ${base} until ${NIGHT_END}.` });
   }
 
@@ -366,6 +462,9 @@ function main(): void {
     onBase: branch !== null && branch === base,
     base,
     baseSource,
+    integrationBase: integration.base,
+    featureBranch,
+    featureMerge,
     account,
     accountSource,
     ghEnv: account ? `GH_TOKEN="$(gh auth token --user ${account})"` : null,
