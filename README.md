@@ -1,13 +1,13 @@
 # abylities
 
-<img src=".claude-plugin/icon.png" alt="A robot hand and a human hand reach for the same spark" width="160">
+<img src=".claude-plugin/icon.png?v=2" alt="A robot hand and a human hand reach for the same spark" width="160">
 
 A Claude Code skills library, distributed as a plugin marketplace.
 
 ## Install
 
 ```sh
-claude plugin marketplace add ~/Projects/abylities   # or <owner>/abylities once on GitHub
+claude plugin marketplace add avivbenyosef/abylities
 claude plugin install abylities@abylities
 ```
 
