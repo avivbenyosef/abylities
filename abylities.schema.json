@@ -118,6 +118,43 @@
           "default": []
         }
       }
+    },
+    "slice": {
+      "type": "object",
+      "description": "Settings for the slice skill. The size limit for one slice is the shared prSizeCapLines.",
+      "additionalProperties": false,
+      "properties": {
+        "maxSlices": {
+          "type": "integer",
+          "description": "The most slices that merge straight into the integration branch. A feature that needs more is a big feature: its slices merge into a feature branch (feature/<slug>), and the feature branch merges into the integration branch in one final PR.",
+          "default": 8,
+          "minimum": 1
+        },
+        "minLines": {
+          "type": "integer",
+          "description": "A slice smaller than this joins the slice next to it when the sum stays at or under prSizeCapLines, so no PR is too small to be worth a review.",
+          "default": 15,
+          "minimum": 0
+        },
+        "maxNewFiles": {
+          "type": "integer",
+          "description": "Complexity budget. The most new source files that one plan may create. Tests, docs and migrations do not count. A plan over this number must also offer a smaller option.",
+          "default": 3,
+          "minimum": 0
+        },
+        "maxNewAbstractions": {
+          "type": "integer",
+          "description": "Complexity budget. The most new abstractions that one plan may add. An abstraction is code whose only job is to let other code plug in or be swapped: an interface, a base class, a registry, a plugin point, a factory, a generic wrapper. A plan over this number must also offer a smaller option.",
+          "default": 1,
+          "minimum": 0
+        },
+        "maxNewDependencies": {
+          "type": "integer",
+          "description": "Complexity budget. The most new dependencies that one plan may add: a package in package.json, go.mod or requirements, or a new service such as Redis or Kafka. A plan over this number must also offer a smaller option.",
+          "default": 0,
+          "minimum": 0
+        }
+      }
     }
   }
 }
