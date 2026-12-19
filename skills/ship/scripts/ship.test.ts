@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectLogStyle, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
+import { chooseBase, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
 import { lint, type LintInput } from "./voice-lint.ts";
 
 const GOOD_BODY = `The drawer's fingerprint turns red when its evidence fails, and Retry appears below it.
@@ -135,4 +135,23 @@ test("a repo uses Jira only when several subjects carry keys", () => {
   assert.equal(usesJira(3, 20), true);
   assert.equal(usesJira(2, 2), true);
   assert.equal(usesJira(0, 0), false);
+});
+
+test("feature and slice branch names", () => {
+  assert.deepEqual(parseFeatureBranch("feature/teams"), { feature: "feature/teams", slice: null });
+  assert.deepEqual(parseFeatureBranch("feature/CYVD-12-teams--model"), { feature: "feature/CYVD-12-teams", slice: "model" });
+  assert.deepEqual(parseFeatureBranch("feature/a--b--c"), { feature: "feature/a", slice: "b--c" });
+  assert.equal(parseFeatureBranch("feat/teams--model"), null);
+  assert.equal(parseFeatureBranch("fix--typo"), null);
+  assert.equal(parseFeatureBranch("feature/x/y"), null);
+  assert.equal(parseFeatureBranch("feature/---model"), null);
+});
+
+test("base order: flag, then the feature branch of a slice, then gh-merge-base, then the integration branch", () => {
+  const integration = { base: "develop", source: "setting" };
+  assert.deepEqual(chooseBase("hotfix", "feature/teams--model", "x", integration), { base: "hotfix", source: "flag" });
+  assert.deepEqual(chooseBase(null, "feature/teams--model", "x", integration), { base: "feature/teams", source: "feature-branch" });
+  assert.deepEqual(chooseBase(null, "fix/typo", "release", integration), { base: "release", source: "branch-config" });
+  assert.deepEqual(chooseBase(null, "feature/teams", null, integration), integration);
+  assert.deepEqual(chooseBase(null, null, null, integration), integration);
 });

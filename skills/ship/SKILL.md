@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Ships the current work in one sequence after the user's ship instruction - commits split by layer, push, a PR to the repo's integration branch with the right gh account, a Jira key, a PR body in the user's voice, proof, and a 3-line report. Also writes only the commit and PR text on request. Use when the user types /ship or says "ship it", "open PR", "just open PR", "commit and push", "write the PR description", "write the commit message". Never commits before the ship instruction. Never merges.
+description: Ships the current work in one sequence after the user's ship instruction - commits split by layer, push, a PR to the repo's integration branch with the right gh account, a Jira key, a PR body in the user's voice, proof, and a 3-line report. Also writes only the commit and PR text on request. Use when the user types /ship or says "ship it", "open PR", "just open PR", "commit and push", "ship final", "write the PR description", "write the commit message". Never commits before the ship instruction. Never merges.
 allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/preflight.ts" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/voice-lint.ts" *)
 ---
 
@@ -30,10 +30,13 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/preflight.ts"` in the repo.
 
 - `problems` not empty: stop. Report each problem in one line with its fix. These problems have a way forward:
   - `no-merge-base`: run the fetch command in its message, then run preflight again.
-  - `too-big`: continue only if the user says "ship anyway". Put "over the size limit" in the report.
+  - `too-big`: suggest `/slice` to cut the change into PRs under the limit. Continue only if the user says "ship anyway". Put "over the size limit" in the report.
   - `cutoff`: continue only if the user types "override". Put "after cutoff" in the report.
+  - `feature-branch-missing`: this is a slice branch (`feature/<slug>--<slice>`) of a big feature, and `feature/<slug>` is not on origin yet. Run the fetch, push and fetch commands in its message (the ship instruction covers them), then run preflight again. The push creates the feature branch from the integration branch on origin; it pushes no local commits.
+  - `on-feature-branch`: you are on the feature branch itself, and the work must go on a slice branch. Run `git switch -c <featureBranch>--<short-slug>` (the changes come along), then run preflight again.
 - `onBase` is true: create a branch first with `git switch -c <type>/<short-slug>`. Put the Jira key in the slug if there is one. This keeps the working tree as it is.
-- Keep `base`, `ghEnv`, `jira`, `jiraKey`, `jiraProject`, `voiceFile`, `bannedWords`, `logStyle`, `recentSubjects` and `uiFiles` for the next steps.
+- The user names a base ("ship to hotfix"): run preflight with `--base <branch>`.
+- Keep `base`, `featureBranch`, `ghEnv`, `jira`, `jiraKey`, `jiraProject`, `voiceFile`, `bannedWords`, `logStyle`, `recentSubjects` and `uiFiles` for the next steps.
 
 `ghEnv` is a shell prefix, for example `GH_TOKEN="$(gh auth token --user work-account)"`. Write it in front of a `git` or `gh` command in one Bash call, so the token applies to that command only. A `ssh-remote` warning means that `git push` uses the SSH key and not `ghEnv`.
 
@@ -78,6 +81,10 @@ Three lines, nothing else, in the same goofy, warm register as the voice file (f
 1. The PR URL.
 2. Risk, in a few words, plus any override ("over the size limit", "after cutoff").
 3. One next action for the user.
+
+## Final PR of a big feature
+
+"/ship final", "ship the feature" or "open the final PR" on a feature branch (`feature/<slug>`): run preflight with `--final`. It stops when a slice PR into the feature branch is still open (`feature-not-done`), when the branch has local commits or tracked changes that are not on origin (`final-unreviewed`, `final-dirty`), or when it cannot check (`final-unchecked`, `final-not-pushed`). Report each one and stop. The `feature-merge` warning replaces `too-big`. Skip steps 3 and 4 (lint and commits) and step 5 (push): the branch is already on origin. In the PR body, add `### Slices` after "How to review", with each merged slice PR: `<ghEnv> gh pr list --base <featureBranch> --state merged --limit 100 --json number,title`.
 
 ## Never
 
