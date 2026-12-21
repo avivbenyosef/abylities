@@ -10,6 +10,7 @@ import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } fr
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { guessTier } from "./tier.ts";
 
 interface BranchRule {
   repo: string;
@@ -32,6 +33,7 @@ interface ShipSettings {
   proof: "auto" | "off";
   voiceFile: string;
   bannedWords: string[];
+  criticalPaths: string[];
 }
 
 interface Problem {
@@ -421,6 +423,7 @@ function main(): void {
 
   const files = diffStats(mergeBase ?? "HEAD", repoRoot);
   const lines = files.filter((f) => f.counted).reduce((sum, f) => sum + f.lines, 0);
+  const tier = guessTier(files, settings.criticalPaths ?? []);
   if (files.length === 0 && mergeBase) problems.push({ code: "no-changes", message: "There is nothing to ship." });
   // The final PR of a feature branch is big on purpose: its slices were already
   // reviewed as PRs into the feature branch.
@@ -480,6 +483,9 @@ function main(): void {
     cap: settings.prSizeCapLines,
     files,
     uiFiles: files.map((f) => f.path).filter(isUiFile),
+    tier: tier.tier,
+    tierLabel: tier.label,
+    tierReasons: tier.reasons,
     jira,
     repoUsesJira,
     jiraKey,
