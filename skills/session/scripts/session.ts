@@ -16,7 +16,7 @@
 // Only start, park, done and stop write, and only inside stateDir. where and
 // line change nothing. No command runs git or gh commands that change state.
 
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expandHome, isAfterCutoff, parseRemote, pickAccount, run, tokenEnv } from "../../ship/scripts/preflight.ts";
@@ -179,6 +179,18 @@ export function countChanged(porcelainV2: string): number {
     if (entries[i].startsWith("2 ")) i++;
   }
   return count;
+}
+
+// Slice writes plans to <stateDir>/plans/<repo-name>/. Start lists them so the agent
+// can tell whether a new feature goal already has a plan.
+export function planFiles(stateDir: string, repo: string | null): { dir: string | null; files: string[] } {
+  if (!repo) return { dir: null, files: [] };
+  const dir = join(stateDir, "plans", repo);
+  try {
+    return { dir, files: readdirSync(dir).filter((f) => f.endsWith(".md")).sort() };
+  } catch {
+    return { dir, files: [] };
+  }
 }
 
 export function repoName(root: string, commonDir: string | null): string {
@@ -452,6 +464,7 @@ function main(): void {
         leftOpenFromLastSession: !live && session && !unreadable ? openGoals(session).map((g) => g.text) : [],
         inboxCount: inbox.length,
         staleCount: inbox.filter((i) => i.at.getTime() < staleBefore).length,
+        plans: planFiles(stateDir, repo?.name ?? null),
       };
     });
     return print(result ?? { ok: false, ...common, problems: [LOCK_BUSY] });

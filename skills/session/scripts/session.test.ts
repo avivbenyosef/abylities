@@ -2,13 +2,13 @@
 
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { sessionState } from "../../ship/scripts/preflight.ts";
-import { countChanged, findGoal, flagValue, inboxLine, isRunning, nextMorning, parseInbox, parseStopTime, pauseActive, repoName, statusLine, type Goal, type Session } from "./session.ts";
+import { countChanged, findGoal, flagValue, inboxLine, isRunning, nextMorning, parseInbox, parseStopTime, pauseActive, planFiles, repoName, statusLine, type Goal, type Session } from "./session.ts";
 
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), "session.ts");
 // From 06:00 to 06:00 is an empty night, so the tests never run "at night".
@@ -298,3 +298,24 @@ test("parallel commands lose no goal", async () => {
     cleanup();
   }
 });
+
+test("start lists the repo's plan files, so a new feature with no plan goes to slice", () => {
+  const f = fixture();
+  try {
+    const first = cli(f.repo, "start", "--goal", "add chatgpt");
+    assert.equal(first.ok, true);
+    assert.deepEqual(first.plans.files, []);
+    assert.equal(first.plans.dir, join(f.state, "plans", basenameOf(f.repo)));
+    mkdirSync(first.plans.dir, { recursive: true });
+    writeFileSync(join(first.plans.dir, "2026-12-21-chatgpt.md"), "# plan");
+    writeFileSync(join(first.plans.dir, "notes.txt"), "not a plan");
+    assert.deepEqual(cli(f.repo, "start", "--goal", "add export").plans.files, ["2026-12-21-chatgpt.md"]);
+    assert.deepEqual(planFiles(f.state, null), { dir: null, files: [] });
+  } finally {
+    f.cleanup();
+  }
+});
+
+function basenameOf(path: string): string {
+  return path.split("/").filter(Boolean).at(-1)!;
+}
