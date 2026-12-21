@@ -194,7 +194,7 @@ export function run(cmd: string, args: string[], cwd: string, env?: NodeJS.Proce
   return result.ok ? result.out : null;
 }
 
-function expandHome(path: string): string {
+export function expandHome(path: string): string {
   return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
@@ -209,7 +209,7 @@ function readSettings(repoRoot: string): { settings: ShipSettings | null; error:
   }
 }
 
-function tokenEnv(account: string, cwd: string): NodeJS.ProcessEnv | null {
+export function tokenEnv(account: string, cwd: string): NodeJS.ProcessEnv | null {
   const token = run("gh", ["auth", "token", "--user", account], cwd);
   if (!token) return null;
   return { ...process.env, GH_TOKEN: token };
@@ -232,7 +232,7 @@ function canPush(slug: string, account: string, cwd: string): boolean {
   return run("gh", ["api", `repos/${slug}`, "--jq", ".permissions.push"], cwd, env) === "true";
 }
 
-function pickAccount(slug: string, settings: ShipSettings, cwd: string): { account: string | null; source: string } {
+export function pickAccount(slug: string, settings: Pick<ShipSettings, "ghAccounts">, cwd: string): { account: string | null; source: string } {
   const owner = slug.split("/")[0].toLowerCase();
   const accounts = loggedInAccounts(cwd);
   const rule = settings.ghAccounts.find((r) => r.owner.toLowerCase() === owner);
@@ -312,15 +312,20 @@ export function diffStats(mergeBase: string, cwd: string): FileStat[] {
   return stats;
 }
 
-// A missing file means no session. A file that cannot be read counts as paused (fail safe).
-function sessionState(stateDir: string): "running" | "paused" | "unreadable" {
+// A missing file means no session. A stopped session blocks shipping until its
+// pausedUntil time (the next morning). A file that cannot be read, or a pause
+// with no valid end time, counts as paused (fail safe).
+export function sessionState(stateDir: string, now = new Date()): { state: "running" | "paused" | "unreadable"; until: string | null } {
   const file = join(expandHome(stateDir), "session.json");
-  if (!existsSync(file)) return "running";
+  if (!existsSync(file)) return { state: "running", until: null };
   try {
-    const session = JSON.parse(readFileSync(file, "utf8")) as { paused?: boolean };
-    return session.paused === true ? "paused" : "running";
+    const session = JSON.parse(readFileSync(file, "utf8")) as { paused?: boolean; pausedUntil?: string | null };
+    if (session.paused !== true) return { state: "running", until: null };
+    const until = session.pausedUntil ? new Date(session.pausedUntil) : null;
+    if (until && !Number.isNaN(until.getTime()) && now >= until) return { state: "running", until: null };
+    return { state: "paused", until: until && !Number.isNaN(until.getTime()) ? session.pausedUntil! : null };
   } catch {
-    return "unreadable";
+    return { state: "unreadable", until: null };
   }
 }
 
@@ -433,9 +438,12 @@ function main(): void {
     problems.push({ code: "cutoff", message: `It is after ${settings.cutoffTime}. No PR opens to ${base} until ${NIGHT_END}.` });
   }
 
-  const session = sessionState(settings.stateDir);
-  if (session === "paused") problems.push({ code: "session-paused", message: "The session is paused." });
-  if (session === "unreadable") problems.push({ code: "session-unreadable", message: "session.json cannot be read, so the session counts as paused." });
+  const session = sessionState(settings.stateDir, now);
+  if (session.state === "paused") {
+    const until = session.until ? ` until ${new Date(session.until).toTimeString().slice(0, 5)}` : "";
+    problems.push({ code: "session-paused", message: `The session is stopped${until}. Run /abylities:session start to start a new one.` });
+  }
+  if (session.state === "unreadable") problems.push({ code: "session-unreadable", message: `${join(expandHome(settings.stateDir), "session.json")} cannot be read, so the session counts as stopped. Run /abylities:session start to replace it.` });
 
   const logRef = mergeBase ? `origin/${base}` : "HEAD";
   const subjects = (run("git", ["log", "--format=%s", "-20", logRef], repoRoot) ?? "").split("\n").filter(Boolean);
