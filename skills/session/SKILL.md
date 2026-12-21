@@ -57,7 +57,9 @@ Write the contract before any other work, also when the same message asks for wo
    - `wip-full`: list `openGoals`. Ask one question: which one to finish (`done`) or park (`park --goal`) first.
    - `bad-stop-time`, `no-goal`: ask for the missing part in one question.
    - `busy`: run the same command again once.
-5. Then do the work the user asked for, if any.
+5. Then do the work the user asked for, if any. Look at the goal first:
+   - **New feature work** ("add X", "build X", "integrate X", "support X", a link to docs for something new) and no file in `plans.files` is about it: run the slice skill in plan mode. Stop at its one question. Write no code, create no branch and start no build workflow until the user approves the plan.
+   - A fix, a review, a small edit, or a goal that has a plan file: do the work.
 
 In a running session:
 - A new goal adds a goal. It counts against `wipCap`.
