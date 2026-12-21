@@ -43,3 +43,8 @@ export async function notify(target: Target, alert: Alert): Promise<void> {
 TS
 echo '{ "name": "alerts", "type": "module" }' > package.json
 git add -A && git commit -qm "feat(integrations): send alerts to slack and jira"
+
+# Keep skill state (session.json, plans) in this temp repo, never in the real
+# home folder. Both files stay out of git status and out of the diff size.
+printf '{ "stateDir": "%s/.state" }\n' "$PWD" > .abylities.json
+printf '.abylities.json\n.state/\n' >> .git/info/exclude

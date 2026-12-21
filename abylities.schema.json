@@ -69,9 +69,15 @@
       "minLength": 5,
       "maxLength": 5
     },
+    "wipCap": {
+      "type": "integer",
+      "description": "The most open goals in one session. Finish or park a goal before you start another.",
+      "default": 3,
+      "minimum": 1
+    },
     "stateDir": {
       "type": "string",
-      "description": "Folder for session state. A `session.json` here with `\"paused\": true` stops skills that ship.",
+      "description": "Folder for session state: session.json, inbox.md (parked ideas), bookmarks.md and plans/. A session.json with \"paused\": true stops skills that ship until its pausedUntil time.",
       "default": "~/.local/state/abylities"
     },
     "ship": {
@@ -153,6 +159,32 @@
           "description": "Complexity budget. The most new dependencies that one plan may add: a package in package.json, go.mod or requirements, or a new service such as Redis or Kafka. A plan over this number must also offer a smaller option.",
           "default": 0,
           "minimum": 0
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "description": "Settings for the session skill. It also uses the shared wipCap, cutoffTime and stateDir.",
+      "additionalProperties": false,
+      "properties": {
+        "defaultHours": {
+          "type": "number",
+          "description": "Session length when you give no stop time. The stop time is now plus this many hours.",
+          "default": 3,
+          "minimum": 0.5,
+          "maximum": 12
+        },
+        "maxReprompts": {
+          "type": "integer",
+          "description": "The most times you may ask again for the same fix in one task. At this number the agent stops trying, names the assumption that may be wrong, and asks one question.",
+          "default": 3,
+          "minimum": 1
+        },
+        "staleDays": {
+          "type": "integer",
+          "description": "A parked idea older than this many days is stale. The wrap-up shows how many stale ideas are in inbox.md.",
+          "default": 21,
+          "minimum": 1
         }
       }
     }

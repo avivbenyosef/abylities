@@ -18,6 +18,7 @@ Skills are namespaced: `/abylities:<skill>`. Bare `/<skill>` also works unless a
 - `settings` (`/abylities:settings`): Interactively configure user or project settings using selection prompts.
 - `ship` (`/abylities:ship`): After your ship instruction, commits split by layer, pushes with the right gh account, and opens a PR to the repo's integration branch with a Jira key and a body in your voice. Never merges.
 - `slice` (`/abylities:slice`): Plans before code. Turns a request into the smallest design and an ordered list of PRs under the size limit, or cuts a big diff into such a list. Asks one question. Never writes code while planning.
+- `session` (`/abylities:session`): Holds one work session: a goal and a stop time set before work, one-line parking of side quests, a 5-line "where are we" card, and a wrap-up with a bookmark for next time. After the wrap-up, `ship` waits until 06:00 or the next `start`.
 
 ### Permissions for `ship`
 

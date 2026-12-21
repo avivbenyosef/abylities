@@ -72,3 +72,8 @@ emit() {
   echo
   for i in $(seq 1 18); do echo "- Teams rule $i: a team has one owner and any number of members."; done
 } > docs/teams.md
+
+# Keep skill state (session.json, plans) in this temp repo, never in the real
+# home folder. Both files stay out of git status and out of the diff size.
+printf '{ "stateDir": "%s/.state" }\n' "$PWD" > .abylities.json
+printf '.abylities.json\n.state/\n' >> .git/info/exclude
