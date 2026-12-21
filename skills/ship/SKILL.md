@@ -28,6 +28,13 @@ The voice file is `voiceFile` from preflight when it is set. Otherwise it is `re
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/preflight.ts"` in the repo. It prints JSON and changes nothing.
 
+Before the first run:
+
+- The user names a base ("ship to hotfix"): run preflight with `--base <branch>`.
+- The user names a PR to stack on ("ship on top of #12", "stack it on #12"): get its branch with `gh pr view 12 --json headRefName --jq .headRefName` (no `ghEnv` yet: this is a read), then run preflight with `--base <that branch>`.
+
+Then:
+
 - `problems` not empty: stop. Report each problem in one line with its fix. These problems have a way forward:
   - `no-merge-base`: run the fetch command in its message, then run preflight again.
   - `too-big`: suggest `/slice` to cut the change into PRs under the limit. Continue only if the user says "ship anyway". Put "over the size limit" in the report.
@@ -35,8 +42,11 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/preflight.ts"` in the repo.
   - `feature-branch-missing`: this is a slice branch (`feature/<slug>--<slice>`) of a big feature, and `feature/<slug>` is not on origin yet. Run the fetch, push and fetch commands in its message (the ship instruction covers them), then run preflight again. The push creates the feature branch from the integration branch on origin; it pushes no local commits.
   - `on-feature-branch`: you are on the feature branch itself, and the work must go on a slice branch. Run `git switch -c <featureBranch>--<short-slug>` (the changes come along), then run preflight again.
 - `onBase` is true: create a branch first with `git switch -c <type>/<short-slug>`. Put the Jira key in the slug if there is one. This keeps the working tree as it is.
-- The user names a base ("ship to hotfix"): run preflight with `--base <branch>`.
-- Keep `base`, `featureBranch`, `ghEnv`, `jira`, `jiraKey`, `jiraProject`, `voiceFile`, `bannedWords`, `logStyle`, `recentSubjects`, `uiFiles`, `tier`, `tierLabel`, `tierReasons` and `labels` for the next steps.
+- `stackParent` is set: the PR stacks on the open PR `#<stackParent.number>`, because the branch sits on it or the user named it. Preflight finds a parent by itself from the fetched branches. Warnings for a stack:
+  - `stack-parent-moved`: the parent has commits this branch does not have. Say so in the report; the PR may conflict with it.
+  - `stack-ambiguous`: the branch sits on two open PRs that do not stack, so the PR goes to `integrationBase`. Say so in the report.
+  - `no-auto-retarget`: the repo keeps merged branches, so the parent must merge with `--delete-branch` (see "Report").
+- Keep `base`, `featureBranch`, `ghEnv`, `jira`, `jiraKey`, `jiraProject`, `voiceFile`, `bannedWords`, `logStyle`, `recentSubjects`, `uiFiles`, `tier`, `tierLabel`, `tierReasons`, `labels`, `integrationBase`, `stackParent` and `ghStack` for the next steps.
 
 `ghEnv` is a shell prefix, for example `GH_TOKEN="$(gh auth token --user work-account)"`. Write it in front of a `git` or `gh` command in one Bash call, so the token applies to that command only. A `ssh-remote` warning means that `git push` uses the SSH key and not `ghEnv`.
 
@@ -85,17 +95,18 @@ Run `<ghEnv> git push -u origin HEAD` in one Bash call. If the push fails, stop 
 1. Write the title and body from the voice file. End the title with `(<jiraKey>)` when there is a key.
 2. UI change (`uiFiles` not empty) and `proof` is `auto`: run the app and take screenshots with the agent-browser skill. Put them under `### Demo`. If you cannot run it, write that under "Not verified".
 3. Write the body to a temporary file. Run `node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/voice-lint.ts" --kind pr --title "<title>" --body-file <file> --style <logStyle>`, plus `--jira <key>` when there is a key and `--ban <words>` when `bannedWords` is not empty (comma-separated). Fix every error. Run it again. Stop after 2 rounds and report what is left.
-4. Start the Risk section with the tier label in bold and its reason, for example `**T2 review this**: 120 lines in the users handler.`
+4. Start the Risk section with the tier label in bold and its reason, for example `**T2 review this**: 120 lines in the users handler.` When `stackParent` is set, add `Merge after #<stackParent.number>.` to the Risk section.
 5. `labels` is true: run `<ghEnv> gh label create "<label>" --color <color> --description "<means>" --force` with the label of the final tier from the table. `--force` makes it safe to run again.
 6. Run `<ghEnv> gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> --label "<label>"`. Leave out `--label` when `labels` is false or the label could not be created, and say so in the report.
+7. `stackParent` is set and `ghStack` is true: make it a native GitHub stack with `<ghEnv> gh stack link --base <stackParent.bottomBase> <each number in stackParent.chain> <the new PR number>`. Use PR numbers, not branch names, so the command pushes nothing. When `ghStack` is false or the link fails, the PR is a plain chain of PRs: say so in the report.
 
 ### 7. Report
 
 Three lines, nothing else, in the same goofy, warm register as the voice file (for example "yo, PR's up", "yalla", "<3"):
 
 1. The PR URL.
-2. The tier label and the risk, in a few words, plus any override ("over the size limit", "after cutoff"). For example: `T1 skim this: one handler, tests pass`.
-3. One next action for the user.
+2. The tier label and the risk, in a few words, plus any override ("over the size limit", "after cutoff") and the stack ("stacked on #12", "plain chain"). For example: `T1 skim this: one handler, tests pass, stacked on #12`.
+3. One next action for the user. With a `no-auto-retarget` warning, it is: review and merge #<stackParent.number> first, with `gh pr merge --delete-branch`.
 
 ## Final PR of a big feature
 
