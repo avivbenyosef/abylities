@@ -289,42 +289,64 @@ export function chooseBase(
   return integration;
 }
 
+export interface OpenPr {
+  number: number;
+  head: string;
+  base: string;
+}
+
 export interface StackCandidate {
   number: number;
   branch: string;
-  // HEAD contains the tip of this PR's branch.
+  base: string;
+  // HEAD contains the current tip of this PR's branch. False when the parent
+  // got new commits after this branch was cut.
   contained: boolean;
-  // Commits on this PR's branch that the integration branch does not have.
-  ahead: number;
+  // Commits that HEAD and this PR's branch share and the integration branch does not have.
+  shared: number;
 }
 
-// The stack parent is the nearest open PR below this branch: HEAD contains its
-// branch, and its branch is not merged yet. The nearest one has the most commits.
-export function pickStackParent(candidates: StackCandidate[]): { number: number; branch: string } | null {
-  const below = candidates.filter((c) => c.contained && c.ahead > 0);
-  below.sort((a, b) => b.ahead - a.ahead || b.number - a.number);
-  return below[0] ? { number: below[0].number, branch: below[0].branch } : null;
+// The stack parent is the nearest open PR below this branch: the one that shares
+// the most commits with HEAD beyond the integration branch. A contained one wins a tie.
+export function pickStackParent(candidates: StackCandidate[]): StackCandidate | null {
+  const below = candidates.filter((c) => c.shared > 0);
+  below.sort((a, b) => b.shared - a.shared || Number(b.contained) - Number(a.contained) || b.number - a.number);
+  return below[0] ?? null;
 }
 
-// Reads only local refs and the open PR list. It fetches nothing: a parent branch
-// that is not fetched is not found, and the PR goes to the integration branch.
-function findStackParent(slug: string, branch: string, integration: string, cwd: string, env: NodeJS.ProcessEnv): { number: number; branch: string } | null {
-  const raw = run("gh", ["pr", "list", "--repo", slug, "--author", "@me", "--state", "open", "--limit", "50", "--json", "number,headRefName"], cwd, env);
-  let prs: { number: number; headRefName: string }[] = [];
+// The user's open PRs in this repo. PRs from forks are left out: their branch
+// names say nothing about the branches on origin.
+function openPrs(slug: string, cwd: string, env: NodeJS.ProcessEnv): OpenPr[] | null {
+  const raw = run("gh", ["pr", "list", "--repo", slug, "--author", "@me", "--state", "open", "--limit", "50", "--json", "number,headRefName,baseRefName,isCrossRepository"], cwd, env);
   try {
-    prs = raw ? JSON.parse(raw) : [];
+    const prs = raw ? (JSON.parse(raw) as { number: number; headRefName: string; baseRefName: string; isCrossRepository: boolean }[]) : [];
+    return prs.filter((pr) => !pr.isCrossRepository).map((pr) => ({ number: pr.number, head: pr.headRefName, base: pr.baseRefName }));
   } catch {
     return null;
   }
-  const candidates = prs
-    .filter((pr) => pr.headRefName !== branch && pr.headRefName !== integration)
-    .map((pr) => {
-      const ref = `refs/remotes/origin/${pr.headRefName}`;
+}
+
+// Reads only local refs: it fetches nothing. A parent branch that is not fetched is not found.
+export function detectStackParent(prs: OpenPr[], branch: string, integration: string, cwd: string): { parent: StackCandidate | null; ambiguous: number[] } {
+  const integrationRef = `refs/remotes/origin/${integration}`;
+  const found = prs
+    .filter((pr) => pr.head !== branch && pr.head !== integration)
+    .flatMap((pr) => {
+      const ref = `refs/remotes/origin/${pr.head}`;
+      const mergeBase = run("git", ["merge-base", "HEAD", ref], cwd);
+      if (!mergeBase) return [];
+      const shared = Number(run("git", ["rev-list", "--count", `${integrationRef}..${mergeBase}`], cwd) ?? "0");
       const contained = run("git", ["merge-base", "--is-ancestor", ref, "HEAD"], cwd) !== null;
-      const ahead = contained ? Number(run("git", ["rev-list", "--count", `refs/remotes/origin/${integration}..${ref}`], cwd) ?? "0") : 0;
-      return { number: pr.number, branch: pr.headRefName, contained, ahead };
+      return [{ number: pr.number, branch: pr.head, base: pr.base, contained, shared, ref, mergeBase }];
     });
-  return pickStackParent(candidates);
+  const parent = pickStackParent(found);
+  if (!parent) return { parent: null, ambiguous: [] };
+  // Every other PR below HEAD must sit under the parent. Two side-by-side PRs
+  // (a branch that merged both) do not make a stack.
+  const top = found.find((c) => c.number === parent.number)!;
+  const beside = found.filter((c) => c.shared > 0 && c.number !== top.number && run("git", ["merge-base", "--is-ancestor", c.mergeBase, top.ref], cwd) === null);
+  if (beside.length > 0) return { parent: null, ambiguous: [top.number, ...beside.map((c) => c.number)] };
+  return { parent, ambiguous: [] };
 }
 
 function countUntracked(path: string, cwd: string): FileStat {
@@ -417,17 +439,39 @@ function main(): void {
   const flagBase = baseFlag > -1 ? (process.argv[baseFlag + 1] ?? null) : null;
   const feature = branch ? parseFeatureBranch(branch) : null;
   const accountEnv = account ? (tokenEnv(account, repoRoot) ?? undefined) : undefined;
-  const stackParent = !flagBase && !feature && !configBase && slug && branch && integration.base && accountEnv
-    ? findStackParent(slug, branch, integration.base, repoRoot, accountEnv)
+  // Slice branches of a big feature already stack on their feature branch.
+  const prs = !feature && slug && branch && integration.base && accountEnv ? openPrs(slug, repoRoot, accountEnv) : null;
+  const detected = prs && !flagBase && !configBase && branch && integration.base ? detectStackParent(prs, branch, integration.base, repoRoot) : null;
+  if (detected && detected.ambiguous.length > 0) {
+    warnings.push({
+      code: "stack-ambiguous",
+      message: `This branch sits on more than one open PR (${detected.ambiguous.map((n) => `#${n}`).join(", ")}), and they do not stack on each other. The PR goes to ${integration.base}. To stack it, run preflight with --base <branch of one of them>.`,
+    });
+  }
+  const { base, source: baseSource } = chooseBase(flagBase, branch, configBase, integration, detected?.parent ?? null);
+  // The base is the branch of the open PR found below this branch: this PR stacks on it.
+  const parentPr = prs && baseSource === "stack-parent" ? (prs.find((pr) => pr.head === base) ?? null) : null;
+  const stackParent = parentPr
+    ? {
+        number: parentPr.number,
+        branch: parentPr.head,
+        base: parentPr.base,
+        moved: run("git", ["merge-base", "--is-ancestor", `refs/remotes/origin/${parentPr.head}`, "HEAD"], repoRoot) === null,
+      }
     : null;
-  const { base, source: baseSource } = chooseBase(flagBase, branch, configBase, integration, stackParent);
-  if (stackParent && baseSource === "stack-parent" && slug && accountEnv) {
+  if (stackParent?.moved) {
+    warnings.push({
+      code: "stack-parent-moved",
+      message: `#${stackParent.number} (${stackParent.branch}) has commits that this branch does not have. Rebase onto origin/${stackParent.branch} before you ship, or the PR into it may conflict.`,
+    });
+  }
+  if (stackParent && slug && accountEnv) {
     // A plain chain moves to the integration branch only when the parent's branch is deleted.
     const autoDelete = run("gh", ["api", `repos/${slug}`, "--jq", ".delete_branch_on_merge"], repoRoot, accountEnv);
     if (autoDelete !== "true") {
       warnings.push({
         code: "no-auto-retarget",
-        message: `This PR stacks on #${stackParent.number}. When #${stackParent.number} merges, GitHub moves this PR to ${integration.base} only if ${stackParent.branch} is deleted. Merge #${stackParent.number} with gh pr merge --delete-branch, or turn on "Automatically delete head branches" in the repo settings.`,
+        message: `This PR stacks on #${stackParent.number}. When #${stackParent.number} merges, GitHub moves this PR to ${stackParent.base} only if ${stackParent.branch} is deleted. Merge #${stackParent.number} with gh pr merge --delete-branch, or turn on "Automatically delete head branches" in the repo settings.`,
       });
     }
   }
@@ -494,7 +538,7 @@ function main(): void {
   const afterCutoff = isAfterCutoff({ hours: now.getHours(), minutes: now.getMinutes() }, settings.cutoffTime);
   // A stacked PR reaches the integration branch when its parent merges, so the
   // cutoff applies as if it went there.
-  const cutoffBase = baseSource === "stack-parent" ? integration.base : base;
+  const cutoffBase = stackParent ? integration.base : base;
   if (afterCutoff && cutoffBase && MAIN_BRANCHES.has(cutoffBase) && !(onFeatureBranch && !final)) {
     problems.push({ code: "cutoff", message: `It is after ${settings.cutoffTime}. No PR opens to ${cutoffBase} until ${NIGHT_END}.` });
   }
