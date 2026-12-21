@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseBase, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
+import { chooseBase, pickStackParent, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
 import { lint, type LintInput } from "./voice-lint.ts";
 
 const GOOD_BODY = `The drawer's fingerprint turns red when its evidence fails, and Retry appears below it.
@@ -154,4 +154,29 @@ test("base order: flag, then the feature branch of a slice, then gh-merge-base, 
   assert.deepEqual(chooseBase(null, "fix/typo", "release", integration), { base: "release", source: "branch-config" });
   assert.deepEqual(chooseBase(null, "feature/teams", null, integration), integration);
   assert.deepEqual(chooseBase(null, null, null, integration), integration);
+});
+
+test("a stack parent comes after gh-merge-base and before the integration branch", () => {
+  const integration = { base: "main", source: "recent-prs" };
+  const parent = { branch: "ship-tier-labels" };
+  assert.deepEqual(chooseBase(null, "ship-stack-parent", null, integration, parent), { base: "ship-tier-labels", source: "stack-parent" });
+  assert.deepEqual(chooseBase("hotfix", "ship-stack-parent", null, integration, parent), { base: "hotfix", source: "flag" });
+  assert.deepEqual(chooseBase(null, "ship-stack-parent", "release", integration, parent), { base: "release", source: "branch-config" });
+  assert.deepEqual(chooseBase(null, "feature/teams--model", null, integration, parent), { base: "feature/teams", source: "feature-branch" });
+  assert.deepEqual(chooseBase(null, "ship-stack-parent", null, integration, null), integration);
+});
+
+test("the stack parent is the nearest open PR below the branch that is not merged yet", () => {
+  assert.equal(pickStackParent([]), null);
+  // Not below HEAD, or already in the integration branch: not a parent.
+  assert.equal(pickStackParent([{ number: 1, branch: "a", contained: false, ahead: 3 }, { number: 2, branch: "b", contained: true, ahead: 0 }]), null);
+  // A stack of two below this branch: the nearer one has more commits.
+  assert.deepEqual(
+    pickStackParent([
+      { number: 12, branch: "slice-2", contained: true, ahead: 3 },
+      { number: 13, branch: "slice-3", contained: true, ahead: 5 },
+      { number: 9, branch: "other", contained: false, ahead: 7 },
+    ]),
+    { number: 13, branch: "slice-3" },
+  );
 });

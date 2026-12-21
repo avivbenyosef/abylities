@@ -273,18 +273,58 @@ export function parseFeatureBranch(branch: string): { feature: string; slice: st
 
 // The base, in this order: the --base flag, the feature branch of a slice
 // branch, the branch's gh-merge-base git config (the key `gh pr create` also
-// reads), then the integration branch.
+// reads), the open PR that this branch stacks on, then the integration branch.
 export function chooseBase(
   flag: string | null,
   branch: string | null,
   configBase: string | null,
   integration: { base: string | null; source: string },
+  stackParent: { branch: string } | null = null,
 ): { base: string | null; source: string } {
   if (flag) return { base: flag, source: "flag" };
   const feature = branch ? parseFeatureBranch(branch) : null;
   if (feature?.slice) return { base: feature.feature, source: "feature-branch" };
   if (configBase) return { base: configBase, source: "branch-config" };
+  if (stackParent) return { base: stackParent.branch, source: "stack-parent" };
   return integration;
+}
+
+export interface StackCandidate {
+  number: number;
+  branch: string;
+  // HEAD contains the tip of this PR's branch.
+  contained: boolean;
+  // Commits on this PR's branch that the integration branch does not have.
+  ahead: number;
+}
+
+// The stack parent is the nearest open PR below this branch: HEAD contains its
+// branch, and its branch is not merged yet. The nearest one has the most commits.
+export function pickStackParent(candidates: StackCandidate[]): { number: number; branch: string } | null {
+  const below = candidates.filter((c) => c.contained && c.ahead > 0);
+  below.sort((a, b) => b.ahead - a.ahead || b.number - a.number);
+  return below[0] ? { number: below[0].number, branch: below[0].branch } : null;
+}
+
+// Reads only local refs and the open PR list. It fetches nothing: a parent branch
+// that is not fetched is not found, and the PR goes to the integration branch.
+function findStackParent(slug: string, branch: string, integration: string, cwd: string, env: NodeJS.ProcessEnv): { number: number; branch: string } | null {
+  const raw = run("gh", ["pr", "list", "--repo", slug, "--author", "@me", "--state", "open", "--limit", "50", "--json", "number,headRefName"], cwd, env);
+  let prs: { number: number; headRefName: string }[] = [];
+  try {
+    prs = raw ? JSON.parse(raw) : [];
+  } catch {
+    return null;
+  }
+  const candidates = prs
+    .filter((pr) => pr.headRefName !== branch && pr.headRefName !== integration)
+    .map((pr) => {
+      const ref = `refs/remotes/origin/${pr.headRefName}`;
+      const contained = run("git", ["merge-base", "--is-ancestor", ref, "HEAD"], cwd) !== null;
+      const ahead = contained ? Number(run("git", ["rev-list", "--count", `refs/remotes/origin/${integration}..${ref}`], cwd) ?? "0") : 0;
+      return { number: pr.number, branch: pr.headRefName, contained, ahead };
+    });
+  return pickStackParent(candidates);
 }
 
 function countUntracked(path: string, cwd: string): FileStat {
@@ -374,8 +414,23 @@ function main(): void {
   const integration = slug ? pickBase(slug, settings, account, repoRoot) : { base: null, source: "none" };
   const baseFlag = process.argv.indexOf("--base");
   const configBase = branch ? run("git", ["config", "--get", `branch.${branch}.gh-merge-base`], repoRoot) || null : null;
-  const { base, source: baseSource } = chooseBase(baseFlag > -1 ? (process.argv[baseFlag + 1] ?? null) : null, branch, configBase, integration);
+  const flagBase = baseFlag > -1 ? (process.argv[baseFlag + 1] ?? null) : null;
   const feature = branch ? parseFeatureBranch(branch) : null;
+  const accountEnv = account ? (tokenEnv(account, repoRoot) ?? undefined) : undefined;
+  const stackParent = !flagBase && !feature && !configBase && slug && branch && integration.base && accountEnv
+    ? findStackParent(slug, branch, integration.base, repoRoot, accountEnv)
+    : null;
+  const { base, source: baseSource } = chooseBase(flagBase, branch, configBase, integration, stackParent);
+  if (stackParent && baseSource === "stack-parent" && slug && accountEnv) {
+    // A plain chain moves to the integration branch only when the parent's branch is deleted.
+    const autoDelete = run("gh", ["api", `repos/${slug}`, "--jq", ".delete_branch_on_merge"], repoRoot, accountEnv);
+    if (autoDelete !== "true") {
+      warnings.push({
+        code: "no-auto-retarget",
+        message: `This PR stacks on #${stackParent.number}. When #${stackParent.number} merges, GitHub moves this PR to ${integration.base} only if ${stackParent.branch} is deleted. Merge #${stackParent.number} with gh pr merge --delete-branch, or turn on "Automatically delete head branches" in the repo settings.`,
+      });
+    }
+  }
   const featureBranch = feature?.feature ?? null;
   // On the feature branch itself, ship opens only the final PR, and only with --final.
   const onFeatureBranch = feature !== null && feature.slice === null;
@@ -389,7 +444,6 @@ function main(): void {
   if (final && !onFeatureBranch) {
     problems.push({ code: "not-a-feature-branch", message: `--final works only on a feature branch (feature/<slug>). This branch is ${branch ?? "detached"}.` });
   }
-  const accountEnv = account ? (tokenEnv(account, repoRoot) ?? undefined) : undefined;
   const baseExists = base ? run("git", ["ls-remote", "--exit-code", "--heads", "origin", base], repoRoot, accountEnv) !== null : false;
   if (base && !baseExists && baseSource === "feature-branch") {
     // The feature branch always starts from the integration branch on origin,
@@ -438,8 +492,11 @@ function main(): void {
 
   const now = new Date();
   const afterCutoff = isAfterCutoff({ hours: now.getHours(), minutes: now.getMinutes() }, settings.cutoffTime);
-  if (afterCutoff && base && MAIN_BRANCHES.has(base) && !(onFeatureBranch && !final)) {
-    problems.push({ code: "cutoff", message: `It is after ${settings.cutoffTime}. No PR opens to ${base} until ${NIGHT_END}.` });
+  // A stacked PR reaches the integration branch when its parent merges, so the
+  // cutoff applies as if it went there.
+  const cutoffBase = baseSource === "stack-parent" ? integration.base : base;
+  if (afterCutoff && cutoffBase && MAIN_BRANCHES.has(cutoffBase) && !(onFeatureBranch && !final)) {
+    problems.push({ code: "cutoff", message: `It is after ${settings.cutoffTime}. No PR opens to ${cutoffBase} until ${NIGHT_END}.` });
   }
 
   const session = sessionState(settings.stateDir, now);
@@ -477,6 +534,7 @@ function main(): void {
     integrationBase: integration.base,
     featureBranch,
     featureMerge,
+    stackParent,
     account,
     accountSource,
     ghEnv: account ? `GH_TOKEN="$(gh auth token --user ${account})"` : null,
