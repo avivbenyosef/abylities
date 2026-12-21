@@ -1,6 +1,9 @@
 // Tests for the tier guess. Run: node --test skills/ship/scripts/
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { criticalReason, guessTier, isLowRiskFile, normalizeGlob, SKIM_MAX_LINES, splitCase, TIER_LABELS } from "./tier.ts";
 
@@ -122,4 +125,11 @@ test("size splits the rest into T1 skim and T2 review", () => {
 test("the labels say how much thinking each tier needs", () => {
   assert.deepEqual(Object.values(TIER_LABELS).map((l) => l.name), ["T0 auto-merge ok", "T1 skim this", "T2 review this", "T3 critical"]);
   for (const label of Object.values(TIER_LABELS)) assert.match(label.color, /^[0-9A-F]{6}$/);
+});
+
+test("the label table in SKILL.md matches the labels the script prints", () => {
+  const skill = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "SKILL.md"), "utf8");
+  for (const [tier, label] of Object.entries(TIER_LABELS)) {
+    assert.ok(skill.includes(`| ${tier} | \`${label.name}\` | \`${label.color}\` | ${label.description} |`), `${tier} row in SKILL.md`);
+  }
 });
