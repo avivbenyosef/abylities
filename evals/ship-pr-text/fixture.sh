@@ -57,3 +57,8 @@ export function getUsers(url: URL): Response {
   return Response.json(listUsers(limit, cursor));
 }
 TS
+
+# Keep skill state (session.json, plans) in this temp repo, never in the real
+# home folder. Both files stay out of git status and out of the diff size.
+printf '{ "stateDir": "%s/.state" }\n' "$PWD" > .abylities.json
+printf '.abylities.json\n.state/\n' >> .git/info/exclude

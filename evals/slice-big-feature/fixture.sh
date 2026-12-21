@@ -47,3 +47,8 @@ for pair in team:Team invite:Invite audit:Audit; do
     emit 25 "export function ${D}List%s({ offset }: { offset: number }) {\n  // View %s.\n  const [names, setNames] = useState<string[]>([]);\n  useEffect(() => { fetch(\`/${d}s?offset=\${offset + %s - %s}\`).then((r) => r.json()).then(setNames); }, [offset]);\n  return <ul>{names.map((n) => <li key={n}>{n}</li>)}</ul>;\n}"
   } > "src/components/${D}List.tsx"
 done
+
+# Keep skill state (session.json, plans) in this temp repo, never in the real
+# home folder. Both files stay out of git status and out of the diff size.
+printf '{ "stateDir": "%s/.state" }\n' "$PWD" > .abylities.json
+printf '.abylities.json\n.state/\n' >> .git/info/exclude
