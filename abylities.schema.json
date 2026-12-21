@@ -122,6 +122,15 @@
           },
           "description": "Words that must not appear in commit or PR text.",
           "default": []
+        },
+        "criticalPaths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs for paths that make a PR T3 critical, on top of the built-in ones (auth, secrets, payments, database, CI and infra, agent rules). For example \"src/pipeline/**\" for a critical data flow.",
+          "default": []
         }
       }
     },
