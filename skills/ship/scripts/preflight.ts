@@ -34,6 +34,7 @@ interface ShipSettings {
   voiceFile: string;
   bannedWords: string[];
   criticalPaths: string[];
+  labels: boolean;
 }
 
 interface Problem {
@@ -486,6 +487,7 @@ function main(): void {
     tier: tier.tier,
     tierLabel: tier.label,
     tierReasons: tier.reasons,
+    labels: settings.labels ?? true,
     jira,
     repoUsesJira,
     jiraKey,
