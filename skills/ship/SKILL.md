@@ -58,8 +58,8 @@ Preflight guesses how much thinking a review of the change needs, from its paths
 |---|---|---|---|
 | T0 | `T0` | `0E8A16` | Docs, tests, images or codegen output only. Safe to merge without reading. |
 | T1 | `T1` | `8FD694` | Small and local. Skim the diff. |
-| T2 | `T2` | `FBCA04` | A normal change. Read it. |
-| T3 | `T3` | `B60205` | Auth, secrets, payments, data, infra or a critical path. Think hard. |
+| T2 | `T2` | `FBCA04` | A normal change. Check that it works. The code itself needs no line-by-line read. |
+| T3 | `T3` | `B60205` | Auth, secrets, payments, data, infra or a critical path. Read the code carefully. |
 
 Read the diff before step 6. Raise the tier when the diff shows a risk that the paths do not, for example a change to who can see data, to money math, or a delete of data. Write the reason. Never lower the tier. The label shows risk only: it never merges anything.
 
