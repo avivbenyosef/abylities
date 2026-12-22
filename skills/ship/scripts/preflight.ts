@@ -314,6 +314,25 @@ export function pickStackParent(candidates: StackCandidate[]): StackCandidate | 
   return below[0] ?? null;
 }
 
+// The open PRs from the bottom of the stack up to `top`, found by following each
+// PR's base to the open PR whose branch it is. `bottomBase` is where the stack lands.
+export function stackChain(prs: OpenPr[], top: OpenPr): { chain: number[]; bottomBase: string } {
+  const byHead = new Map(prs.map((pr) => [pr.head, pr]));
+  const chain = [top.number];
+  let base = top.base;
+  for (let pr = byHead.get(base); pr && !chain.includes(pr.number); pr = byHead.get(base)) {
+    chain.unshift(pr.number);
+    base = pr.base;
+  }
+  return { chain, bottomBase: base };
+}
+
+// GitHub's native stacks need the gh-stack extension. Without it, a stacked PR is
+// a plain chain of PRs.
+export function hasGhStack(extensionList: string): boolean {
+  return /(^|\s)github\/gh-stack(\s|$)/m.test(extensionList);
+}
+
 // The user's open PRs in this repo. PRs from forks are left out: their branch
 // names say nothing about the branches on origin.
 function openPrs(slug: string, cwd: string, env: NodeJS.ProcessEnv): OpenPr[] | null {
@@ -449,14 +468,15 @@ function main(): void {
     });
   }
   const { base, source: baseSource } = chooseBase(flagBase, branch, configBase, integration, detected?.parent ?? null);
-  // The base is the branch of the open PR found below this branch: this PR stacks on it.
-  const parentPr = prs && baseSource === "stack-parent" ? (prs.find((pr) => pr.head === base) ?? null) : null;
+  // The base is the branch of an open PR, found or named: this PR stacks on it.
+  const parentPr = prs && base && base !== integration.base ? (prs.find((pr) => pr.head === base) ?? null) : null;
   const stackParent = parentPr
     ? {
         number: parentPr.number,
         branch: parentPr.head,
         base: parentPr.base,
         moved: run("git", ["merge-base", "--is-ancestor", `refs/remotes/origin/${parentPr.head}`, "HEAD"], repoRoot) === null,
+        ...stackChain(prs ?? [], parentPr),
       }
     : null;
   if (stackParent?.moved) {
@@ -579,6 +599,7 @@ function main(): void {
     featureBranch,
     featureMerge,
     stackParent,
+    ghStack: stackParent ? hasGhStack(run("gh", ["extension", "list"], repoRoot) ?? "") : false,
     account,
     accountSource,
     ghEnv: account ? `GH_TOKEN="$(gh auth token --user ${account})"` : null,

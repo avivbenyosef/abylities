@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { chooseBase, detectStackParent, pickStackParent, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
+import { chooseBase, detectStackParent, hasGhStack, pickStackParent, stackChain, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
 import { lint, type LintInput } from "./voice-lint.ts";
 
 const GOOD_BODY = `The drawer's fingerprint turns red when its evidence fails, and Retry appears below it.
@@ -181,6 +181,26 @@ test("the stack parent is the nearest open PR below the branch that is not merge
   const moved = pickStackParent([c(12, "slice-2", false, 3)]);
   assert.equal(moved?.number, 12);
   assert.equal(moved?.contained, false);
+});
+
+test("the stack chain follows each base down to the integration branch", () => {
+  const prs = [
+    { number: 12, head: "slice-2", base: "main" },
+    { number: 13, head: "slice-3", base: "slice-2" },
+    { number: 20, head: "other", base: "main" },
+  ];
+  assert.deepEqual(stackChain(prs, prs[1]), { chain: [12, 13], bottomBase: "main" });
+  assert.deepEqual(stackChain(prs, prs[0]), { chain: [12], bottomBase: "main" });
+  // A loop of bases stops instead of running forever.
+  const loop = [{ number: 1, head: "a", base: "b" }, { number: 2, head: "b", base: "a" }];
+  assert.deepEqual(stackChain(loop, loop[0]).chain, [2, 1]);
+});
+
+test("gh stack counts only when the github/gh-stack extension is installed", () => {
+  assert.equal(hasGhStack("gh stack\tgithub/gh-stack\tv0.3.1\ngh dash\tdlvhdr/gh-dash\tv4.0.0"), true);
+  assert.equal(hasGhStack("gh dash\tdlvhdr/gh-dash\tv4.0.0"), false);
+  assert.equal(hasGhStack("gh stack\tsomeone/gh-stack-fork\tv1"), false);
+  assert.equal(hasGhStack(""), false);
 });
 
 test("stack detection on real git: a moved parent still counts, side-by-side PRs do not stack", () => {
