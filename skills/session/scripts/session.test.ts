@@ -319,3 +319,78 @@ test("start lists the repo's plan files, so a new feature with no plan goes to s
 function basenameOf(path: string): string {
   return path.split("/").filter(Boolean).at(-1)!;
 }
+
+const LOOP_PLAN = `# Loop
+
+## Slices
+| # | Title | Files | Est. lines | Tier guess | Depends on | Agent min |
+|---|-------|-------|-----------:|------------|------------|----------:|
+| 1 | Read the list | plan.ts | 190 | T2 | - | 15 |
+| 2 | Write the list | SKILL.md | 40 | T1 | 1 | 6 |
+`;
+
+test("next starts the next slice of the repo's plan, and where shows the progress", () => {
+  const f = fixture();
+  try {
+    assert.equal(cli(f.repo, "next", "--branch", "loop-1").problems[0].code, "no-plan");
+    const dir = join(f.state, "plans", basenameOf(f.repo));
+    mkdirSync(dir, { recursive: true });
+    const plan = join(dir, "2026-12-22-loop.md");
+    writeFileSync(plan, LOOP_PLAN);
+    const noBranch = cli(f.repo, "next");
+    assert.deepEqual([noBranch.problems[0].code, noBranch.slice.n], ["no-branch", 1]);
+    const first = cli(f.repo, "next", "--branch", "loop-1");
+    assert.deepEqual([first.ok, first.slice.n, first.resumed, first.noSession, first.progress.minutesLeft], [true, 1, false, true, 21]);
+    assert.match(readFileSync(plan, "utf8"), /- \[~\] 1\. Read the list · est 15 · started .* · branch loop-1/);
+    // From main, slice 1 belongs to another branch: "next" without a branch names slice 2.
+    assert.equal(cli(f.repo, "next").slice.n, 2);
+    execFileSync("git", ["switch", "-q", "-c", "loop-1"], { cwd: f.repo });
+    const again = cli(f.repo, "next");
+    assert.deepEqual([again.slice.n, again.resumed], [1, true]);
+    const where = cli(f.repo, "where").plan;
+    assert.deepEqual([where.file, where.done, where.total, where.started.n, where.next.n, where.calibrated], [plan, 0, 2, 1, 2, false]);
+    assert.equal(cli(f.repo, "next", "--slice", "2", "--branch", "loop-2").ok, true, "a second slice can start in parallel");
+    writeFileSync(plan, "## Progress\n- [x] 1. a · est 5 · actual 3 · #7\n- [x] 2. b · est 4 · actual 2 · #8\n");
+    assert.equal(cli(f.repo, "next", "--branch", "loop-3").problems[0].code, "plan-done");
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("past the stop time or at night, next needs an override; a started slice still resumes", () => {
+  const f = fixture();
+  try {
+    const dir = join(f.state, "plans", basenameOf(f.repo));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "2026-12-22-loop.md"), LOOP_PLAN);
+    const past = { ...session(), stopAt: new Date(Date.now() - 10 * 60_000).toISOString() };
+    writeFileSync(join(f.state, "session.json"), JSON.stringify(past));
+    assert.equal(cli(f.repo, "next", "--branch", "loop-1").problems[0].code, "past-stop");
+    const forced = cli(f.repo, "next", "--branch", "loop-1", "--override");
+    assert.deepEqual([forced.ok, forced.overrideLogged], [true, true]);
+    assert.equal(JSON.parse(readFileSync(join(f.state, "session.json"), "utf8")).overrides.length, 1);
+    execFileSync("git", ["switch", "-q", "-c", "loop-1"], { cwd: f.repo });
+    assert.equal(cli(f.repo, "next").resumed, true, "past the stop time, the started slice still resumes");
+    writeFileSync(join(f.state, "session.json"), JSON.stringify({ ...past, paused: true, pausedUntil: new Date(Date.now() + 3_600_000).toISOString() }));
+    assert.equal(cli(f.repo, "next").problems[0].code, "session-stopped", "after a wrap-up, nothing resumes");
+    assert.equal(cli(f.repo, "next", "--slice", "2", "--branch", "loop-2", "--override").problems[0].code, "session-stopped");
+    // A session long past its stop time is over: next works as with no session.
+    writeFileSync(join(f.state, "session.json"), JSON.stringify({ ...past, stopAt: new Date(Date.now() - 7 * 3_600_000).toISOString() }));
+    const stale = cli(f.repo, "next", "--slice", "2", "--branch", "loop-2");
+    assert.deepEqual([stale.ok, stale.noSession], [true, true]);
+  } finally {
+    f.cleanup();
+  }
+  // A cutoff one minute ago makes it night now, as in the start test.
+  const minuteAgo = new Date(Date.now() - 60_000);
+  const night = fixture(`${String(minuteAgo.getHours()).padStart(2, "0")}:${String(minuteAgo.getMinutes()).padStart(2, "0")}`);
+  try {
+    const dir = join(night.state, "plans", basenameOf(night.repo));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "2026-12-22-loop.md"), LOOP_PLAN);
+    assert.equal(cli(night.repo, "next", "--branch", "loop-1").problems[0].code, "after-cutoff");
+    assert.equal(cli(night.repo, "next", "--branch", "loop-1", "--override").ok, true);
+  } finally {
+    night.cleanup();
+  }
+});
