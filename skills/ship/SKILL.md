@@ -56,10 +56,10 @@ Preflight guesses how much thinking a review of the change needs, from its paths
 
 | Tier | Label | Color | Means |
 |---|---|---|---|
-| T0 | `T0 auto-merge ok` | `0E8A16` | Docs, tests, images or codegen output only. Safe to merge without reading. |
-| T1 | `T1 skim this` | `8FD694` | Small and local. Skim the diff. |
-| T2 | `T2 review this` | `FBCA04` | A normal change. Read it. |
-| T3 | `T3 critical` | `B60205` | Auth, secrets, payments, data, infra or a critical path. Think hard. |
+| T0 | `T0` | `0E8A16` | Docs, tests, images or codegen output only. Safe to merge without reading. |
+| T1 | `T1` | `8FD694` | Small and local. Skim the diff. |
+| T2 | `T2` | `FBCA04` | A normal change. Read it. |
+| T3 | `T3` | `B60205` | Auth, secrets, payments, data, infra or a critical path. Think hard. |
 
 Read the diff before step 6. Raise the tier when the diff shows a risk that the paths do not, for example a change to who can see data, to money math, or a delete of data. Write the reason. Never lower the tier. The label shows risk only: it never merges anything.
 
@@ -95,7 +95,7 @@ Run `<ghEnv> git push -u origin HEAD` in one Bash call. If the push fails, stop 
 1. Write the title and body from the voice file. End the title with `(<jiraKey>)` when there is a key.
 2. UI change (`uiFiles` not empty) and `proof` is `auto`: run the app and take screenshots with the agent-browser skill. Put them under `### Demo`. If you cannot run it, write that under "Not verified".
 3. Write the body to a temporary file. Run `node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/voice-lint.ts" --kind pr --title "<title>" --body-file <file> --style <logStyle>`, plus `--jira <key>` when there is a key and `--ban <words>` when `bannedWords` is not empty (comma-separated). Fix every error. Run it again. Stop after 2 rounds and report what is left.
-4. Start the Risk section with the tier label in bold and its reason, for example `**T2 review this**: 120 lines in the users handler.` When `stackParent` is set, add `Merge after #<stackParent.number>.` to the Risk section.
+4. Start the Risk section with the tier label in bold and its reason, for example `**T2**: 120 lines in the users handler.` When `stackParent` is set, add `Merge after #<stackParent.number>.` to the Risk section.
 5. `labels` is true: run `<ghEnv> gh label create "<label>" --color <color> --description "<means>" --force` with the label of the final tier from the table. `--force` makes it safe to run again.
 6. Run `<ghEnv> gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> --label "<label>"`. Leave out `--label` when `labels` is false or the label could not be created, and say so in the report.
 7. `stackParent` is set and `ghStack` is true: make it a native GitHub stack with `<ghEnv> gh stack link --base <stackParent.bottomBase> <each number in stackParent.chain> <the new PR number>`. Use PR numbers, not branch names, so the command pushes nothing. When `ghStack` is false or the link fails, the PR is a plain chain of PRs: say so in the report.
@@ -105,7 +105,7 @@ Run `<ghEnv> git push -u origin HEAD` in one Bash call. If the push fails, stop 
 Three lines, nothing else, in the same goofy, warm register as the voice file (for example "yo, PR's up", "yalla", "<3"):
 
 1. The PR URL.
-2. The tier label and the risk, in a few words, plus any override ("over the size limit", "after cutoff") and the stack ("stacked on #12", "plain chain"). For example: `T1 skim this: one handler, tests pass, stacked on #12`.
+2. The tier label and the risk, in a few words, plus any override ("over the size limit", "after cutoff") and the stack ("stacked on #12", "plain chain"). For example: `T1: one handler, tests pass, stacked on #12`.
 3. One next action for the user. With a `no-auto-retarget` warning, it is: review and merge #<stackParent.number> first, with `gh pr merge --delete-branch`.
 
 ## Final PR of a big feature
