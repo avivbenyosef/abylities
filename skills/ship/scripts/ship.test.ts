@@ -2,11 +2,11 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
-import { chooseBase, detectStackParent, hasGhStack, pickStackParent, stackChain, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
+import { chooseBase, detectStackParent, startedSlice, hasGhStack, pickStackParent, stackChain, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
 import { lint, type LintInput } from "./voice-lint.ts";
 
 const GOOD_BODY = `The drawer's fingerprint turns red when its evidence fails, and Retry appears below it.
@@ -239,5 +239,22 @@ test("stack detection on real git: a moved parent still counts, side-by-side PRs
     assert.deepEqual(both.ambiguous.sort(), [12, 20]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ship finds the plan slice started on this branch", () => {
+  const repo = mkdtempSync(join(tmpdir(), "ship-slice-"));
+  const state = mkdtempSync(join(tmpdir(), "ship-state-"));
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    assert.equal(startedSlice(state, repo, "loop-2"), null, "no plans folder");
+    const dir = join(state, "plans", basename(repo));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "2026-12-22-loop.md"), "## Progress\n- [x] 1. a · est 5 · actual 3 · #7\n- [~] 2. b · est 4 · started 2026-12-22 09:00 · branch loop-2\n");
+    assert.deepEqual(startedSlice(state, repo, "loop-2"), { plan: join(dir, "2026-12-22-loop.md"), n: 2, title: "b", est: 4, startedAt: "2026-12-22 09:00" });
+    assert.equal(startedSlice(state, repo, "main"), null);
+    assert.equal(startedSlice(state, repo, null), null);
+  } finally {
+    [repo, state].forEach((d) => rmSync(d, { recursive: true, force: true }));
   }
 });
