@@ -6,10 +6,11 @@
 // Usage: node preflight.ts [--repo <path>]
 
 import { execFileSync } from "node:child_process";
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { planForBranch, readText, repoName } from "../../slice/scripts/plan.ts";
 import { guessTier } from "./tier.ts";
 
 interface BranchRule {
@@ -396,6 +397,21 @@ export function diffStats(mergeBase: string, cwd: string): FileStat[] {
   return stats;
 }
 
+// The slice of a plan that was started on this branch ("next slice"), so ship
+// can tick it after the PR opens. Plans live in <stateDir>/plans/<repo-name>/.
+export function startedSlice(stateDir: string, repoRoot: string, branch: string | null) {
+  const commonDir = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], repoRoot);
+  const dir = join(expandHome(stateDir), "plans", repoName(repoRoot, commonDir));
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+  } catch {
+    return null;
+  }
+  const found = planForBranch(names.map((f) => ({ file: join(dir, f), md: readText(join(dir, f)) })), branch);
+  return found && { plan: found.file, n: found.row.n, title: found.row.title, est: found.row.est, startedAt: found.row.startedAt };
+}
+
 // A missing file means no session. A stopped session blocks shipping until its
 // pausedUntil time (the next morning). A file that cannot be read, or a pause
 // with no valid end time, counts as paused (fail safe).
@@ -599,6 +615,7 @@ function main(): void {
     featureBranch,
     featureMerge,
     stackParent,
+    slice: startedSlice(settings.stateDir, repoRoot, branch),
     ghStack: stackParent ? hasGhStack(run("gh", ["extension", "list"], repoRoot) ?? "") : false,
     account,
     accountSource,

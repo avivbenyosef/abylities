@@ -1,7 +1,7 @@
 ---
 name: ship
 description: Ships the current work in one sequence after the user's ship instruction - commits split by layer, push, a PR to the repo's integration branch with the right gh account, a Jira key, a PR body in the user's voice, proof, and a 3-line report. Also writes only the commit and PR text on request. Use when the user types /ship or says "ship it", "open PR", "just open PR", "commit and push", "ship final", "write the PR description", "write the commit message". Never commits before the ship instruction. Never merges.
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/preflight.ts" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/voice-lint.ts" *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/preflight.ts" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/ship/scripts/voice-lint.ts" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/slice/scripts/plan.ts" *)
 ---
 
 # Ship
@@ -46,7 +46,8 @@ Then:
   - `stack-parent-moved`: the parent has commits this branch does not have. Say so in the report; the PR may conflict with it.
   - `stack-ambiguous`: the branch sits on two open PRs that do not stack, so the PR goes to `integrationBase`. Say so in the report.
   - `no-auto-retarget`: the repo keeps merged branches, so the parent must merge with `--delete-branch` (see "Report").
-- Keep `base`, `featureBranch`, `ghEnv`, `jira`, `jiraKey`, `jiraProject`, `voiceFile`, `bannedWords`, `logStyle`, `recentSubjects`, `uiFiles`, `tier`, `tierLabel`, `tierReasons`, `labels`, `integrationBase`, `stackParent` and `ghStack` for the next steps.
+- Keep `base`, `featureBranch`, `ghEnv`, `jira`, `jiraKey`, `jiraProject`, `voiceFile`, `bannedWords`, `logStyle`, `recentSubjects`, `uiFiles`, `tier`, `tierLabel`, `tierReasons`, `labels`, `integrationBase`, `stackParent`, `ghStack` and `slice` for the next steps.
+- `slice` is set: this branch builds slice `<slice.n>` of the plan `<slice.plan>`, started with "next slice". Step 6.8 ticks it.
 
 `ghEnv` is a shell prefix, for example `GH_TOKEN="$(gh auth token --user work-account)"`. Write it in front of a `git` or `gh` command in one Bash call, so the token applies to that command only. A `ssh-remote` warning means that `git push` uses the SSH key and not `ghEnv`.
 
@@ -99,6 +100,7 @@ Run `<ghEnv> git push -u origin HEAD` in one Bash call. If the push fails, stop 
 5. `labels` is true: run `<ghEnv> gh label create "<label>" --color <color> --description "<means>" --force` with the label of the final tier from the table. `--force` makes it safe to run again.
 6. Run `<ghEnv> gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> --label "<label>"`. Leave out `--label` when `labels` is false or the label could not be created, and say so in the report.
 7. `stackParent` is set and `ghStack` is true: make it a native GitHub stack with `<ghEnv> gh stack link --base <stackParent.bottomBase> <each number in stackParent.chain> <the new PR number>`. Use PR numbers, not branch names, so the command pushes nothing. When `ghStack` is false or the link fails, the PR is a plain chain of PRs: say so in the report.
+8. `slice` is set: run `node "${CLAUDE_PLUGIN_ROOT}/skills/slice/scripts/plan.ts" tick --plan "<slice.plan>" --slice <slice.n> --pr <the new PR number>`. It marks the slice `[x]` and records the real minutes since it started. Keep `slice.actual` and `progress` from its output for the report. When it fails, say so in the report with the command to run by hand. Until the slice is ticked, "next slice" on this branch resumes it.
 
 ### 7. Report
 
@@ -106,7 +108,7 @@ Three lines, nothing else, in the same goofy, warm register as the voice file (f
 
 1. The PR URL.
 2. The tier label and the risk, in a few words, plus any override ("over the size limit", "after cutoff") and the stack ("stacked on #12", "plain chain"). For example: `T1: one handler, tests pass, stacked on #12`.
-3. One next action for the user. With a `no-auto-retarget` warning, it is: review and merge #<stackParent.number> first, with `gh pr merge --delete-branch`.
+3. One next action for the user. With a `no-auto-retarget` warning, it is: review and merge #<stackParent.number> first, with `gh pr merge --delete-branch`. After a tick, it is the loop: `slice <n>/<total> in <actual> min (est <est>). next: slice <progress.next.n> (<progress.next.title>), say next slice`. When `progress.finished` is true: `last slice. merge it and the goal is done`.
 
 ## Final PR of a big feature
 
