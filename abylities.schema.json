@@ -125,7 +125,7 @@
         },
         "labels": {
           "type": "boolean",
-          "description": "true: add a tier label to each PR (T0 auto-merge ok, T1 skim this, T2 review this, T3 critical) and create the label in the repo when it is missing. false: no labels, for repos where you cannot create labels. The label never merges anything.",
+          "description": "true: add a tier label to each PR (T0, T1, T2 or T3) and create the label in the repo when it is missing. false: no labels, for repos where you cannot create labels. The label never merges anything.",
           "default": true
         },
         "criticalPaths": {
@@ -134,7 +134,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Globs for paths that make a PR T3 critical, on top of the built-in ones (auth, secrets, payments, database, CI and infra, agent rules). For example \"src/pipeline/**\" for a critical data flow.",
+          "description": "Globs for paths that make a PR T3 (critical), on top of the built-in ones (auth, secrets, payments, database, CI and infra, agent rules). For example \"src/pipeline/**\" for a critical data flow.",
           "default": []
         }
       }

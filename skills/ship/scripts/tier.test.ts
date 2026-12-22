@@ -119,11 +119,11 @@ test("size splits the rest into T1 skim and T2 review", () => {
   assert.equal(tier("src/a.ts", SKIM_MAX_LINES), "T1");
   const t2 = guessTier([f("src/a.ts", SKIM_MAX_LINES), f("src/b.ts", 1)], []);
   assert.equal(t2.tier, "T2");
-  assert.equal(t2.label.name, "T2 review this");
+  assert.equal(t2.label.name, "T2");
 });
 
 test("the labels say how much thinking each tier needs", () => {
-  assert.deepEqual(Object.values(TIER_LABELS).map((l) => l.name), ["T0 auto-merge ok", "T1 skim this", "T2 review this", "T3 critical"]);
+  assert.deepEqual(Object.values(TIER_LABELS).map((l) => l.name), ["T0", "T1", "T2", "T3"]);
   for (const label of Object.values(TIER_LABELS)) assert.match(label.color, /^[0-9A-F]{6}$/);
 });
 
