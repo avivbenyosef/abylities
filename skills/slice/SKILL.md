@@ -1,7 +1,7 @@
 ---
 name: slice
 description: Plans before code. Turns a request into the simplest design and an ordered list of small PRs, or cuts an existing big diff into ordered PRs under the size limit. Use when the user types /slice or says "plan this", "design X", "how should we build X", "hold on before you build", "is this over-engineered", "too big", "split this into PRs", "big feature", or when ship reports too-big. Plans only; never writes code while planning.
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/config.ts" read slice*), Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/slice/scripts/diff-layers.ts" *), Bash(git log *), Bash(git diff *), Bash(git status *)
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/config.ts" read slice*), Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/slice/scripts/diff-layers.ts" *), Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/slice/scripts/plan.ts" calibrate*), Bash(git log *), Bash(git diff *), Bash(git status *)
 ---
 
 # Slice
@@ -67,7 +67,7 @@ The branch names carry the link, so every clone and every agent sees the same th
 Under **Feature branch** in the plan, write the branch name and these steps as statements. You do not run them while planning:
 
 1. Start each slice from the latest feature branch: `git fetch origin && git switch --no-track -c feature/<slug>--<slice-slug> origin/feature/<slug>`. For slice 1, before the feature branch exists, start from `origin/<integration>`.
-2. Build the slice, then `/ship`. Start the next slice after this one merges.
+2. Build the slice ("next slice"), then `/ship`. Start the next slice after this one merges.
 3. After the last slice merges: `git switch --no-track -c feature/<slug> origin/feature/<slug>` (or `git switch feature/<slug> && git pull origin feature/<slug>`), then `/ship final`. It opens one PR from the feature branch to `<integration>`. That PR is over the size limit on purpose: each slice was already reviewed.
 4. If the final PR is behind `<integration>` or has conflicts, use **Update branch** on the PR page in GitHub, or resolve the conflicts there.
 
@@ -97,6 +97,9 @@ Read the code that the request touches before you design. Do not write, edit or 
    - Order: prep refactors first, then model, repository, service, handler or API, UI, docs and config. A test goes with the code it tests.
    - More than `maxSlices`: it is a big feature. Plan a feature branch (see "Big feature"), name each slice branch, and list every slice.
 6. **Estimate** in agent minutes for each slice and in total: the time an AI agent needs to write, test and ship the slice. Not in human hours or days.
+   - Run `node "${CLAUDE_PLUGIN_ROOT}/skills/slice/scripts/plan.ts" calibrate --state-dir <stateDir>`. It compares past estimates with the real minutes that ship recorded.
+   - `calibrated` is `true`: write your own guess as `est` in **Progress**, and your guess times `ratio` (rounded) as **Agent min** in **Slices**. After the total, write `calibrated ×<ratio> from <pairs> slices`.
+   - `calibrated` is `false`: both are your own guess. After the total, write `uncalibrated (<pairs> of 5 slices measured)`.
 7. **One question.** End with exactly one question: the decision that changes the plan most, with your recommendation first. If nothing is open, ask for approval of the plan.
 
 ## Cut mode
@@ -119,7 +122,7 @@ Do not commit, stash, reset, switch branches or create branches. v1 only plans t
 
 Write the plan to `<stateDir>/plans/<repo-name>/<YYYY-MM-DD>-<short-slug>.md` (expand `~`). Then print the plan. If the write fails, print the plan and say where it should go.
 
-Plan mode uses every section; **Feature branch** only for a big feature. Cut mode uses only the title, **Ask**, **Base**, **Slices**, **Question**, and **Feature branch** for a big feature.
+Plan mode uses every section; **Feature branch** only for a big feature. Cut mode uses only the title, **Ask**, **Base**, **Slices**, **Progress**, **Question**, and **Feature branch** for a big feature.
 
 ```markdown
 # <title>
@@ -147,7 +150,10 @@ Blast radius: <n> existing files and <layers> that the design changes.
 | # | Title | Files | Est. lines | Tier guess | Depends on | Agent min |
 |---|-------|-------|-----------:|------------|------------|----------:|
 
-Total: <n> slices, about <n> agent minutes.
+Total: <n> slices, about <n> agent minutes, <calibrated ×<ratio> from <pairs> slices | uncalibrated (<pairs> of 5 slices measured)>.
+
+## Progress
+- [ ] 1. <title> · est <your own guess in agent minutes>
 
 ## Feature branch
 <big feature only: the feature branch name, the slice branch names, and the 4 steps from "Big feature">
@@ -160,6 +166,10 @@ Total: <n> slices, about <n> agent minutes.
 ```
 
 Tier guess: T0 docs, tests or config; T1 small and local; T2 normal feature; T3 auth, security, payments, database schema or migrations, critical data flow.
+
+**Progress** has one line for each slice, in the same order and with the same title as **Slices**. Write each line exactly as `- [ ] <n>. <title> · est <minutes>`, with no `·` inside the title. Scripts read these lines: session's "next slice" marks a line `[~]` when the slice starts, and ship marks it `[x]` with the real minutes and the PR number. Do not change a line after that.
+
+After the user approves the plan, "next slice" (the session skill) builds the slices one at a time.
 
 ## The one question
 
