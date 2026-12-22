@@ -9,17 +9,22 @@
 //   park --goal <n|text>                              move an open goal to inbox.md (frees WIP)
 //   done [--goal <n|text>]                            mark an open goal done
 //   where                                             read-only facts for the where card
+//   next [--branch <name>] [--slice <n>] [--plan <file>] [--override]
+//                                                     start the next slice of this repo's plan
 //   stop --bookmark <text>                            wrap up: pause shipping until morning
 //   line                                              one line: goal | WIP n/cap | stop HH:MM
 // Options for all: --repo <path> (default: the current folder), --no-gh
 //
-// Only start, park, done and stop write, and only inside stateDir. where and
+// Only start, park, done, next and stop write, and only inside stateDir. where and
 // line change nothing. No command runs git or gh commands that change state.
 
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expandHome, isAfterCutoff, parseRemote, pickAccount, run, tokenEnv } from "../../ship/scripts/preflight.ts";
+import { calibrateAll, pickPlan, progress, readRows, repoName, startedOn, startRow, withLock, writePlan, writeRows } from "../../slice/scripts/plan.ts";
+
+export { repoName };
 
 export interface Goal {
   text: string;
@@ -61,10 +66,8 @@ const NIGHT_END_HOUR = 6;
 const STALE_AFTER_STOP_MS = 6 * 60 * 60 * 1000;
 const GOAL_LINE_MAX = 40;
 const INBOX_LINE = /^- (\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2}) · /;
-const VALUE_FLAGS = new Set(["goal", "stop", "idea", "minutes", "bookmark", "repo"]);
+const VALUE_FLAGS = new Set(["goal", "stop", "idea", "minutes", "bookmark", "repo", "branch", "slice", "plan"]);
 const SWITCH_FLAGS = new Set(["override", "no-gh"]);
-const LOCK_WAIT_MS = 5_000;
-const LOCK_STALE_MS = 30_000;
 
 // ---------- pure helpers (tested) ----------
 
@@ -193,8 +196,15 @@ export function planFiles(stateDir: string, repo: string | null): { dir: string 
   }
 }
 
-export function repoName(root: string, commonDir: string | null): string {
-  return commonDir && basename(commonDir) === ".git" ? basename(dirname(commonDir)) : basename(root);
+// The plan for this repo and branch (see pickPlan), with its rows and progress.
+export function planFor(stateDir: string, repo: string | null, branch: string | null, includeFinished = false) {
+  const { dir, files } = planFiles(stateDir, repo);
+  if (!dir) return null;
+  const all = files.map((f) => ({ file: join(dir, f), md: readText(join(dir, f)) }));
+  const file = pickPlan(all, branch, includeFinished);
+  if (!file) return null;
+  const md = all.find((p) => p.file === file)!.md;
+  return { file, md, rows: readRows(md).rows };
 }
 
 // The value of --name: the next argument, unless it is absent or another flag
@@ -248,36 +258,8 @@ function writeSession(file: string, session: Session): void {
   renameSync(temp, file);
 }
 
-function sleep(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-// Two agents can run session commands at the same time. The lock makes each
-// read-change-write of session.json whole, so no goal or stop gets lost.
-function withLock<T>(stateDir: string, body: () => T): T | null {
-  mkdirSync(stateDir, { recursive: true });
-  const lock = join(stateDir, "session.lock");
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      closeSync(openSync(lock, "wx"));
-      break;
-    } catch {
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS) rmSync(lock, { force: true });
-      } catch {
-        // The lock went away; try again.
-      }
-      if (Date.now() > deadline) return null;
-      sleep(50);
-    }
-  }
-  try {
-    return body();
-  } finally {
-    rmSync(lock, { force: true });
-  }
-}
+// Two agents can run session commands at the same time. The lock (shared with
+// plan.ts) makes each read-change-write of session.json whole, so no goal or stop gets lost.
 
 function readText(file: string): string {
   try {
@@ -519,6 +501,52 @@ function main(): void {
     return print(result ?? { ok: false, ...common, problems: [LOCK_BUSY] });
   }
 
+  // The plan progress for where and next: slices done, the next one, minutes left.
+  const planInfo = () => {
+    const plan = planFor(stateDir, repo?.name ?? null, repo?.branch ?? null);
+    return plan && { file: plan.file, ...progress(plan.rows, calibrateAll(stateDir)) };
+  };
+
+  if (command === "next") {
+    const override = has("override");
+    const sliceFlag = arg("slice");
+    const n = sliceFlag ? Number(sliceFlag) : null;
+    const branch = arg("branch") || null;
+    const current = repo?.branch ?? null;
+    const result = withLock(stateDir, () => {
+      const { session } = readSession(sessionFile);
+      const planFlag = arg("plan");
+      const plan = planFlag ? { file: planFlag, md: readText(planFlag), rows: readRows(readText(planFlag)).rows } : planFor(stateDir, repo?.name ?? null, current, true);
+      if (!plan || !plan.rows.length) return { ok: false, ...common, problems: [{ code: "no-plan", message: "No plan with slices for this repo. Plan one first with the slice skill." }] };
+      const calibration = calibrateAll(stateDir);
+      const facts = () => ({ plan: plan.file, progress: progress(plan.rows, calibration) });
+      // An explicit stop ends all work, also the slice in progress.
+      if (pauseActive(session, now)) return { ok: false, ...common, problems: [{ code: "session-stopped", message: "The session is stopped. Start a new one first." }], ...facts() };
+      if (progress(plan.rows).finished) return { ok: false, ...common, problems: [{ code: "plan-done", message: "Every slice is shipped. Mark the goal done when the last PR merges." }], ...facts() };
+      // Finishing the slice started on this branch is the current step: no stop-time or night check.
+      const mine = startedOn(plan.rows, current);
+      if (mine && (n === null || n === mine.n)) return { ok: true, ...common, slice: mine, resumed: true, ...facts() };
+      const running = isRunning(session, now);
+      const problems: Problem[] = [];
+      if (running && minutesLeft(session, now) < 0) {
+        problems.push({ code: "past-stop", message: `The stop time ${hhmm(new Date(session.stopAt))} is past. Offer the wrap-up. To start the next slice anyway, the user types "override".` });
+      }
+      if (night) problems.push({ code: "after-cutoff", message: `It is after ${settings.cutoffTime}. Wind-down until 0${NIGHT_END_HOUR}:00: no new slice. To start anyway, the user types "override".` });
+      if (problems.length && !override) return { ok: false, ...common, problems, ...facts() };
+      if (!branch) {
+        const upcoming = n === null ? progress(plan.rows).next : (plan.rows.find((r) => r.n === n) ?? null);
+        return { ok: false, ...common, problems: [{ code: "no-branch", message: "Name the branch for this slice, then run next again with --branch <name>." }], slice: upcoming, ...facts() };
+      }
+      const picked = startRow(plan.rows, branch, now, n, current);
+      if (picked.problem) return { ok: false, ...common, problems: [{ code: picked.problem, message: `Slice ${n ?? ""} cannot start: ${picked.problem}.` }], slice: picked.row, ...facts() };
+      if (!picked.resumed) writePlan(plan.file, writeRows(plan.md, plan.rows));
+      const overrideLogged = override && problems.length > 0 && running;
+      if (overrideLogged) writeSession(sessionFile, { ...session!, overrides: [...session!.overrides, now.toISOString()] });
+      return { ok: true, ...common, slice: picked.row, resumed: picked.resumed, overrideLogged, noSession: !running, ...facts() };
+    });
+    return print(result ?? { ok: false, ...common, problems: [LOCK_BUSY] });
+  }
+
   if (command === "where" || command === "stop") {
     const env = repo && !has("no-gh") ? ghEnvFor(repo, settings) : null;
     const pr = repo ? branchPr(repo, env) : null;
@@ -543,6 +571,7 @@ function main(): void {
         repo,
         pr,
         ghChecked: Boolean(env),
+        plan: planInfo(),
         inboxCount: inbox.length,
         staleCount: inbox.filter((i) => i.at.getTime() < staleBefore).length,
       };
@@ -582,7 +611,7 @@ function main(): void {
     return print(result ?? { ok: false, ...common, problems: [LOCK_BUSY] });
   }
 
-  print({ ok: false, problems: [{ code: "bad-command", message: "Commands: start, park, done, where, stop, line." }] });
+  print({ ok: false, problems: [{ code: "bad-command", message: "Commands: start, park, done, next, where, stop, line." }] });
 }
 
 if (import.meta.main) main();

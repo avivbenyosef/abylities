@@ -1,17 +1,18 @@
 ---
 name: session
-description: Holds one work session - a contract set before work (goal, stop time, WIP cap), one-line parking of side quests, a 5-line where-are-we card, and a wrap-up with a bookmark for next time. Use when the user types /session or says "start a session", "starting on X", "time box this", "wrap it up by 18:00", "stop at HH:MM", "park this", "park that", "side quest", "where are we", "bring me up to speed", "is this still going", "wrap up", "I'm done for today".
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/session/scripts/session.ts" *), Bash(git status *), Bash(git log *)
+description: Holds one work session - a contract set before work (goal, stop time, WIP cap), one-line parking of side quests, a 5-line where-are-we card, "next slice" to build a plan one slice at a time, and a wrap-up with a bookmark for next time. Use when the user types /session or says "start a session", "starting on X", "time box this", "wrap it up by 18:00", "stop at HH:MM", "park this", "park that", "side quest", "where are we", "bring me up to speed", "is this still going", "next slice", "next", "build the next slice", "wrap up", "I'm done for today".
+allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/session/scripts/session.ts" *), Bash(git status *), Bash(git log *), Bash(git switch *)
 ---
 
 # Session
 
-Use it on long work days. It fixes 4 things:
+Use it on long work days. It fixes 5 things:
 
 1. No stop time. The user sets one at the start. At that time, the skill offers a 3-minute wrap-up.
 2. Side quests. "park that" saves the idea in one line, and the user goes back to the goal.
 3. Lost thread. "where are we?" gives a 5-line card: goal, branch, PR, next action, waiting on.
 4. Cold mornings. "wrap up" saves a note. The next session's start shows it as "Last time: ...".
+5. What now, after a PR. "next slice" starts the next slice of the plan. No decision to make, one word to say.
 
 A session is one sitting of work with one goal and one stop time. The user sets the rules while fresh. The skill holds them later, when it is 01:00 and the rules are hard to hold alone. The stop is a wrap-up, not a lockout.
 
@@ -27,6 +28,7 @@ Every command prints JSON. When `night` is `true` in any output, the night rules
 | "stop at 19:00 instead", "give me another hour" (a session is running) | `start --stop` |
 | "park this", "park that", "side quest", "later: X" | `park` |
 | "where are we", "bring me up to speed", "is this still going", "status" | `where` |
+| "next slice", "next", "build the next slice" | `next` |
 | "X is done", a goal's PR merged | `done` |
 | "wrap up", "I'm done for today", "stop", the stop time is past | `stop` |
 
@@ -86,7 +88,7 @@ To park one of the session's open goals (for example after `wip-full`), run `S p
 3. Print the card. Five lines at most, in this order:
 
 ```
-Goal: <first open goal> · stop <stopAt> (<minutesLeft> min left) · WIP <open>/<wipCap>
+Goal: <first open goal> · slice <plan.done>/<plan.total> (~<plan.minutesLeft> min of work) · stop <stopAt> (<minutesLeft> min left) · WIP <open>/<wipCap>
 Branch: <branch> in <repo> · <changedFiles> changed files · <ahead> commits not pushed
 PR: #<n> <state>, <review or checks> | no PR yet
 Next: <one action the user can do now>
@@ -99,13 +101,35 @@ Waiting on: <running jobs with ETA, blockers> | nothing
 - `session.over` is `true` (it ran more than 6 hours past its stop time without a stop): the first line is `Goal: last session ran past <stopAt>`. `Next` is the wrap-up.
 - `session.pastStop` is `true`: write `stop <stopAt> (past)`. `Next` is the wrap-up the first time in this session. After that, give the next work action.
 - `upstream` is null: write `not pushed`. `ghChecked` is `false`: write `PR: not checked`.
+- `plan` is null: leave out the `slice` part. `plan.started` is set: `Next` is to finish that slice. Else `plan.next` is set: `Next` is `say "next slice" for slice <n>: <title>`.
 - `staleCount` above 0: add it to `Waiting on` as `<n> stale ideas in inbox.md`.
 
 **Repeated request.** If the user sends the same request again while your run for it is still going, do not start a second run. Reply `still running, ETA <n> min` and what it does now.
 
+## next: the build loop
+
+The loop is: slice plans → "next slice" builds one slice → ship opens its PR → "merge it" → "next slice" again. The plan's **Progress** list holds the place: `[ ]` not started, `[~]` started, `[x]` shipped.
+
+1. Run `S next`. Add `--slice <n>` when the user names a slice. The first "next slice" on a plan is the user's approval of the plan.
+2. `no-branch`: the output's `slice` is the slice to start. Name its branch: the slice branch from the plan's **Feature branch** section, or `<type>/<short-slug>` from the slice title. Run `S next --branch <name>` (plus the same `--slice`).
+3. `ok` is `true` (`progress` has `done`, `total`, `next` and `minutesLeft`):
+   - `resumed` is `true`: this branch already builds the slice. Go on with it.
+   - Else create the branch with `git switch -c <name>`. Start it from the plan's base: the integration branch, or the feature branch of a big feature. When the slice depends on a slice whose PR is still open, start it from that PR's branch (`gh pr view <n> --json headRefName`), so that ship stacks the new PR on it. Then build the slice as the plan says: its files, its tests, green alone.
+   - Reply with one line first: `slice <n>/<total>: <title> · est <est> min`.
+4. When the slice is built and its checks pass, stop. Reply `slice <n>/<total> built. say ship it`. Do not commit: the user's ship instruction does that.
+5. Problems:
+   - `past-stop`: offer the wrap-up instead. Start the slice only when the user types "override", then run the same command with `--override`.
+   - `after-cutoff`: wind-down time. Finish or park only. The same "override" rule applies.
+   - `session-stopped`: say that the session is stopped and that "starting on ..." starts a new one.
+   - `slice-started`: that slice is already being built on another branch (`slice.branch`). Say so, and offer the next slice that is not started.
+   - `no-plan`: this repo has no plan. Offer the slice skill.
+   - `plan-done`: every slice is shipped. When the last PR merges, run `done` for the goal.
+
+`next` resumes only the slice started on the current branch. Another worktree can build another slice of the same plan at the same time. A slice that is already started never restarts: past the stop time or at night it still resumes, but after a wrap-up (`stop`) nothing starts or resumes.
+
 ## done
 
-When a goal is finished (its PR merged, or the user says so), run `S done --goal <number or a word from it>`. With one open goal, `--goal` is not needed. Reply with the new `line`.
+When a goal is finished (its PR merged, the last slice of its plan merged, or the user says so), run `S done --goal <number or a word from it>`. With one open goal, `--goal` is not needed. Reply with the new `line`.
 
 ## stop: the wrap-up
 
