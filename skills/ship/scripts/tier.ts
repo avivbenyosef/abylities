@@ -3,10 +3,10 @@
 // tier after it reads the diff, never lower it. A false low (a risky change with a
 // low tier) is worse than a false high, so unknown files never count as low risk.
 //
-//   T0 auto-merge ok  docs, tests, images and codegen output only
-//   T1 skim this      small and local
-//   T2 review this    a normal change, dependencies, build output, binaries
-//   T3 critical       auth, secrets, payments, data, CI and infra, agent rules, or a critical path
+//   T0  auto-merge ok: docs, tests, images and codegen output only
+//   T1  skim this: small and local
+//   T2  validate it: a normal change, dependencies, build output, binaries
+//   T3  read it carefully: auth, secrets, payments, data, CI and infra, agent rules, or a critical path
 
 import { matchesGlob } from "node:path";
 
@@ -25,10 +25,10 @@ export interface TierGuess {
 }
 
 export const TIER_LABELS: Record<Tier, TierLabel> = {
-  T0: { name: "T0 auto-merge ok", color: "0E8A16", description: "Docs, tests, images or codegen output only. Safe to merge without reading." },
-  T1: { name: "T1 skim this", color: "8FD694", description: "Small and local. Skim the diff." },
-  T2: { name: "T2 review this", color: "FBCA04", description: "A normal change. Read it." },
-  T3: { name: "T3 critical", color: "B60205", description: "Auth, secrets, payments, data, infra or a critical path. Think hard." },
+  T0: { name: "T0", color: "0E8A16", description: "Docs, tests, images or codegen output only. Safe to merge without reading." },
+  T1: { name: "T1", color: "8FD694", description: "Small and local. Skim the diff." },
+  T2: { name: "T2", color: "FBCA04", description: "A normal change. Check that it works. The code itself needs no line-by-line read." },
+  T3: { name: "T3", color: "B60205", description: "Auth, secrets, payments, data, infra or a critical path. Read the code carefully." },
 };
 
 // At or under this many counted lines, a change that is not T0, T2 or T3 is T1.

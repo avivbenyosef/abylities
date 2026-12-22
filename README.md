@@ -16,13 +16,13 @@ Skills are namespaced: `/abylities:<skill>`. Bare `/<skill>` also works unless a
 ## Skills
 
 - `settings` (`/abylities:settings`): Interactively configure user or project settings using selection prompts.
-- `ship` (`/abylities:ship`): After your ship instruction, commits split by layer, pushes with the right gh account, and opens a PR to the repo's integration branch with a Jira key and a body in your voice. Never merges.
+- `ship` (`/abylities:ship`): After your ship instruction, commits split by layer, pushes with the right gh account, and opens a PR to the repo's integration branch with a Jira key, a body in your voice, and a label that says how much thinking the review needs: `T0` (auto-merge ok), `T1` (skim it), `T2` (validate it) or `T3` (read it carefully). Never merges.
 - `slice` (`/abylities:slice`): Plans before code. Turns a request into the smallest design and an ordered list of PRs under the size limit, or cuts a big diff into such a list. Asks one question. Never writes code while planning.
 - `session` (`/abylities:session`): Holds one work session: a goal and a stop time set before work, one-line parking of side quests, a 5-line "where are we" card, and a wrap-up with a bookmark for next time. After the wrap-up, `ship` waits until 06:00 or the next `start`.
 
 ### Permissions for `ship`
 
-`ship` runs `git add`, `git commit`, `git push` and `gh pr create` after your ship instruction. To skip a permission prompt at each step, allow them in your Claude Code settings, for example `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git push:*)` and `Bash(gh pr create:*)`. Push and PR commands start with a `GH_TOKEN=...` prefix, so a prefix rule may not match them and you may still get a prompt for those two.
+`ship` runs `git add`, `git commit`, `git push`, `gh label create` and `gh pr create` after your ship instruction. To skip a permission prompt at each step, allow them in your Claude Code settings, for example `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git push:*)`, `Bash(gh label create:*)` and `Bash(gh pr create:*)`. Push and PR commands start with a `GH_TOKEN=...` prefix, so a prefix rule may not match them and you may still get a prompt for those.
 
 ## Settings
 
