@@ -1,8 +1,12 @@
 // Tests for the ship scripts. Run: node --test skills/ship/scripts/
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { chooseBase, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
+import { chooseBase, detectStackParent, pickStackParent, detectLogStyle, parseFeatureBranch, isAfterCutoff, usesJira, isExcludedFromSize, jiraRegex, matchRepo, mostCommon, parseNumstatZ, parseRemote } from "./preflight.ts";
 import { lint, type LintInput } from "./voice-lint.ts";
 
 const GOOD_BODY = `The drawer's fingerprint turns red when its evidence fails, and Retry appears below it.
@@ -154,4 +158,66 @@ test("base order: flag, then the feature branch of a slice, then gh-merge-base, 
   assert.deepEqual(chooseBase(null, "fix/typo", "release", integration), { base: "release", source: "branch-config" });
   assert.deepEqual(chooseBase(null, "feature/teams", null, integration), integration);
   assert.deepEqual(chooseBase(null, null, null, integration), integration);
+});
+
+test("a stack parent comes after gh-merge-base and before the integration branch", () => {
+  const integration = { base: "main", source: "recent-prs" };
+  const parent = { branch: "ship-tier-labels" };
+  assert.deepEqual(chooseBase(null, "ship-stack-parent", null, integration, parent), { base: "ship-tier-labels", source: "stack-parent" });
+  assert.deepEqual(chooseBase("hotfix", "ship-stack-parent", null, integration, parent), { base: "hotfix", source: "flag" });
+  assert.deepEqual(chooseBase(null, "ship-stack-parent", "release", integration, parent), { base: "release", source: "branch-config" });
+  assert.deepEqual(chooseBase(null, "feature/teams--model", null, integration, parent), { base: "feature/teams", source: "feature-branch" });
+  assert.deepEqual(chooseBase(null, "ship-stack-parent", null, integration, null), integration);
+});
+
+test("the stack parent is the nearest open PR below the branch that is not merged yet", () => {
+  const c = (number: number, branch: string, contained: boolean, shared: number) => ({ number, branch, base: "main", contained, shared });
+  assert.equal(pickStackParent([]), null);
+  // Shares nothing beyond the integration branch (merged, or unrelated): not a parent.
+  assert.equal(pickStackParent([c(1, "a", false, 0), c(2, "b", true, 0)]), null);
+  // A stack of two below this branch: the nearer one shares more commits.
+  assert.equal(pickStackParent([c(12, "slice-2", true, 3), c(13, "slice-3", true, 5), c(9, "other", false, 0)])?.number, 13);
+  // The parent got a review fix after this branch was cut: still the parent, marked as moved.
+  const moved = pickStackParent([c(12, "slice-2", false, 3)]);
+  assert.equal(moved?.number, 12);
+  assert.equal(moved?.contained, false);
+});
+
+test("stack detection on real git: a moved parent still counts, side-by-side PRs do not stack", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ship-stack-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  const commit = (msg: string) => git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", msg);
+  // Pretend origin/<branch> refs, the way a fetch leaves them.
+  const publish = (branch: string) => git("update-ref", `refs/remotes/origin/${branch}`, branch);
+  try {
+    git("init", "-q", "-b", "main");
+    commit("base");
+    publish("main");
+    git("switch", "-q", "-c", "parent");
+    commit("p1");
+    publish("parent");
+    git("switch", "-q", "-c", "child");
+    commit("c1");
+    const prs = [{ number: 12, head: "parent", base: "main" }];
+    assert.equal(detectStackParent(prs, "child", "main", dir).parent?.contained, true);
+    // The parent gets a review fix after the child was cut.
+    git("switch", "-q", "parent");
+    commit("p2");
+    publish("parent");
+    git("switch", "-q", "child");
+    const moved = detectStackParent(prs, "child", "main", dir).parent;
+    assert.equal(moved?.number, 12);
+    assert.equal(moved?.contained, false);
+    // A branch that merged two side-by-side PRs is not a stack.
+    git("switch", "-q", "-c", "side", "main");
+    commit("s1");
+    publish("side");
+    git("switch", "-q", "-c", "combo", "child");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-edit", "side");
+    const both = detectStackParent([...prs, { number: 20, head: "side", base: "main" }], "combo", "main", dir);
+    assert.equal(both.parent, null);
+    assert.deepEqual(both.ambiguous.sort(), [12, 20]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
